@@ -658,14 +658,14 @@ object SystemInfoProvider {
         )
     }
 
-    // ---- 服务（进程与登录用户）----
+    // ---- 服务（进程与登录会话）----
     // OSHI 的 processCount 与 sessions 都是内存级查询，但为确保绝对非阻塞，
     // 这里仍然缓存结果并最多每 5 秒刷新一次（远低于 1 秒的 UI 心跳，
     // 且不会产生阻塞调用）。
     @Volatile
     private var cachedProcessCount: Int = -1
     @Volatile
-    private var cachedLoggedInUsers: Int = -1
+    private var cachedLoginSessions: Int = -1
     private var servicesLastRefreshNanos = 0L
     private val SERVICES_REFRESH_INTERVAL_NANOS = 5_000_000_000L  // every 5s
 
@@ -679,14 +679,14 @@ object SystemInfoProvider {
             }
             try {
                 val users = si.operatingSystem.sessions.count()
-                if (users >= 0) cachedLoggedInUsers = users
+                if (users >= 0) cachedLoginSessions = users
             } catch (_: Exception) {
             }
             servicesLastRefreshNanos = now
         }
         return ServicesInfo(
             processCount = cachedProcessCount.coerceAtLeast(0),
-            loggedInUsers = cachedLoggedInUsers.coerceAtLeast(0)
+            loginSessions = cachedLoginSessions.coerceAtLeast(0)
         )
     }
 
@@ -945,7 +945,7 @@ object SystemInfoProvider {
         val overview = getSystemOverview()
         if (reportStage) updateLoadingStage("正在读取：网络状态")
         val networkIO = getNetworkIO()
-        if (reportStage) updateLoadingStage("正在读取：进程与登录用户")
+        if (reportStage) updateLoadingStage("正在读取：进程与登录会话")
         val services = getServices()
         if (reportStage) updateLoadingStage("正在读取：电池")
         val battery = getBattery()

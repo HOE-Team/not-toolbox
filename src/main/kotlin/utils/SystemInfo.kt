@@ -67,7 +67,7 @@ data class SystemInfoSnapshot(
 
 data class ServicesInfo(
     val processCount: Int,      // 当前运行的进程数量
-    val loggedInUsers: Int      // 已登录用户数量
+    val loginSessions: Int      // 当前登录会话数量（不是唯一用户数）
 )
 
 data class BatteryInfo(

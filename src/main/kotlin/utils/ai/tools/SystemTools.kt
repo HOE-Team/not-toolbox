@@ -97,7 +97,7 @@ object SystemTools {
         if (!net.ssid.isNullOrBlank()) sb.append("WiFi：").append(net.ssid).append("\n")
         if (!net.ipv4.isNullOrBlank()) sb.append("IPv4：").append(net.ipv4).append("\n")
         sb.append("进程数：").append(snap.services.processCount)
-        sb.append("，登录用户：").append(snap.services.loggedInUsers).append("\n")
+        sb.append("，登录会话：").append(snap.services.loginSessions).append("\n")
         sb.append("屏幕：").append(snap.screen.resolution).append("，缩放 ").append(snap.screen.scalePercent).append("%\n")
         if (snap.battery.hasBattery) {
             sb.append("电池：").append(fmt(snap.battery.capacityPercent)).append("%")

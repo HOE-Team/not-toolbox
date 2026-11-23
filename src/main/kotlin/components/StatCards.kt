@@ -417,7 +417,7 @@ fun NetworkAdapterCard(
     )
 }
 
-/** 显示系统实时运行中的进程数量和已登录用户数量。 */
+/** 显示系统实时运行中的进程数量和登录会话数量。 */
 @Composable
 fun ServicesStatCard(
     services: utils.ServicesInfo,
@@ -452,7 +452,7 @@ fun ServicesStatCard(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "活动的登录会话: ${services.loggedInUsers}",
+                        text = "活动的登录会话: ${services.loginSessions}",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }

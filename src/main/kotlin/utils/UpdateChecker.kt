@@ -322,11 +322,18 @@ private fun parseAptUpgradable(result: UpdateCommandResult?): Map<String, String
     return updates
 }
 
-/** `pacman -Qu`（`pkg old -> new`；无输出表示无更新） */
+/**
+ * `pacman -Qu`（`pkg old -> new`）。
+ *
+ * 注意：Arch 的 pacman 在没有可更新包时通常**返回退出码 1 且 stdout 为空**，
+ * 这不是检查失败；只有非空输出/其它退出码才按错误处理。
+ */
 private fun parsePacmanQu(result: UpdateCommandResult?): Map<String, String>? {
-    val ok = result.accept(0) ?: return null
+    val res = result ?: return null
+    if (res.exitCode !in 0..1) return null
+    if (res.exitCode == 1 && res.output.isBlank()) return emptyMap()
     val updates = HashMap<String, String>()
-    for (raw in ok.output.lineSequence()) {
+    for (raw in res.output.lineSequence()) {
         val line = raw.trim()
         if (line.isEmpty()) continue
         val arrow = line.indexOf(" -> ")
@@ -336,7 +343,7 @@ private fun parsePacmanQu(result: UpdateCommandResult?): Map<String, String>? {
         val target = line.substring(arrow + 4).trim()
         updates[name.lowercase()] = target.split(Regex("\\s+")).firstOrNull().orEmpty()
     }
-    return updates
+    return if (res.exitCode == 0 || updates.isNotEmpty()) updates else null
 }
 
 /**
