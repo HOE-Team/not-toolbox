@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun AppScaffold(
     startBar: @Composable () -> Unit = {},
+    /** 自定义顶栏（如聊天页的历史/标题/模型切换栏）；提供后不再绘制默认标题顶栏 */
+    topBar: (@Composable () -> Unit)? = null,
     topBarTitle: String = "概览",
     topBarActions: @Composable RowScope.() -> Unit = {},
     topBarProgress: @Composable () -> Unit = {},
@@ -48,7 +50,11 @@ fun AppScaffold(
             // 使用 weight(1f) 明确占用导航栏之外的空间，避免 fillMaxSize 在 Row 中
             // 以整窗宽度测量而导致内容区被导航栏向右挤出窗口。
             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                TopBar(title = topBarTitle, actions = topBarActions)
+                if (topBar != null) {
+                    topBar()
+                } else {
+                    TopBar(title = topBarTitle, actions = topBarActions)
+                }
 
                 // TopBar 下方的进度提示（如后台检查更新）
                 topBarProgress()

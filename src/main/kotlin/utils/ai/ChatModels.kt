@@ -19,16 +19,61 @@ import kotlinx.serialization.json.intOrNull
 /** 聊天消息发送方 */
 enum class ChatRole { USER, ASSISTANT }
 
+/**
+ * 一条用户消息携带的文本/代码附件。
+ *
+ * 桌面端不复制文件，只记录用户选中的本地路径；发送时按需读取，避免把整份
+ * 文件内容常驻消息列表（与 OpenDroidChat 的附件按需读取逻辑一致）。
+ * [content] 只作为路径失效时的兜底（例如测试或从外部导入的消息）。
+ */
+@Immutable
+data class ChatAttachment(
+    val id: Long,
+    val name: String,
+    val path: String? = null,
+    val content: String? = null,
+    val isCode: Boolean = false,
+    val language: String? = null,
+    val sizeBytes: Long = 0L
+)
+
+/** 复制一条消息时使用的纯文本：中间正文分段 + 最终回答，按顺序拼回。 */
+fun ChatMessage.copyText(): String {
+    if (role == ChatRole.USER) return text
+    val parts = buildList {
+        segments.filterIsInstance<ChatSegment.Text>().forEach { segment ->
+            if (segment.text.isNotBlank()) add(segment.text)
+        }
+        if (text.isNotBlank()) add(text)
+    }
+    return parts.joinToString("\n\n").trim()
+}
+
 /** 一次工具调用（由模型输出解析而来）。 */
 @Immutable
 data class ToolCall(
     val tool: String,
     val arguments: Map<String, JsonElement> = emptyMap()
 ) {
-    /** 供界面/确认框展示的简要说明 */
+    /** 供界面展示的简要说明（会截断长参数） */
     fun summary(): String {
         if (arguments.isEmpty()) return tool
         val parts = arguments.entries.map { entry -> entry.key + "=" + shorten(entry.value.toString()) }
+        return tool + "(" + parts.joinToString(", ") + ")"
+    }
+
+    /**
+     * 完整参数说明，**不截断**。
+     *
+     * 写操作确认框必须用这个：用户批准的前提是能看到完整命令/参数，
+     * 截断展示会让命令尾部变成盲区。
+     */
+    fun fullSummary(): String {
+        if (arguments.isEmpty()) return tool
+        val parts = arguments.entries.map { entry ->
+            val value = entry.value.toString().trim('"')
+            entry.key + "=" + value
+        }
         return tool + "(" + parts.joinToString(", ") + ")"
     }
 
@@ -105,6 +150,16 @@ sealed class ChatSegment {
     data class Thinking(val text: String, val streaming: Boolean = false) : ChatSegment()
 
     /**
+     * 工具轮次之间的正文说明。
+     *
+     * 时间线以前只保留「最终回答」的正文，模型先说一句「我先查一下」再调用工具时，
+     * 这句话会在下一轮请求开始时被覆盖掉。现在把每轮已完成的正文作为独立节点保留，
+     * 最终回答仍然走 [ChatMessage.text] 的最后一个气泡。
+     */
+    @Immutable
+    data class Text(val text: String) : ChatSegment()
+
+    /**
      * 一次工具调用。卡片由 [ChatSession] 分配 [id]，界面按 id 就地更新。
      *
      * @param phase 卡片阶段（决定界面文案与是否转圈）
@@ -133,5 +188,9 @@ data class ChatMessage(
     val text: String = "",
     val segments: List<ChatSegment> = emptyList(),
     val streaming: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    /** 用户消息附带的文本/代码文件（以代码块内联发送给模型） */
+    val attachments: List<ChatAttachment> = emptyList(),
+    /** 用户手动停止的回答：界面会留一行灰色说明，说明这条不是自然结束的 */
+    val stoppedByUser: Boolean = false
 )

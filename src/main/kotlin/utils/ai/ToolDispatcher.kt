@@ -12,6 +12,7 @@ package utils.ai
 import utils.ai.tools.PackageTools
 import utils.ai.tools.ShellTools
 import utils.ai.tools.SystemTools
+import java.util.concurrent.ConcurrentHashMap
 
 object ToolDispatcher {
     /** 全部内建工具：清单与实现绑在一处（[ToolDef]），不存在「清单写了但没实现」的漂移 */
@@ -20,7 +21,20 @@ object ToolDispatcher {
     /** 供界面展示的工具清单 */
     val allSpecs: List<ToolSpec> = defs.map { it.spec }
 
-    fun specOf(name: String): ToolSpec? = allSpecs.firstOrNull { it.name == name }
+    /** 当前会话动态注册的 MCP 工具规格（执行由 ChatSession 走 MCP 客户端） */
+    private val dynamicSpecs = ConcurrentHashMap<String, ToolSpec>()
+
+    fun registerDynamicSpecs(specs: List<ToolSpec>) {
+        dynamicSpecs.clear()
+        specs.forEach { dynamicSpecs[it.name] = it }
+    }
+
+    fun clearDynamicSpecs() {
+        dynamicSpecs.clear()
+    }
+
+    fun specOf(name: String): ToolSpec? =
+        allSpecs.firstOrNull { it.name == name } ?: dynamicSpecs[name]
 
     /** 依据设置过滤出本次对话可用的工具（Shell 类工具还要看全局总开关） */
     fun enabledSpecs(toolsEnabled: Boolean, disabled: Set<String>, shellEnabled: Boolean): List<ToolSpec> {
@@ -53,7 +67,7 @@ object ToolDispatcher {
         return try {
             def.handler(call, env)
         } catch (e: Exception) {
-            ToolResult("工具执行失败：" + (e.message ?: e.javaClass.simpleName), isError = true)
+            ToolResult("工具执行失败：" + rawErrorMessage(e), isError = true)
         }
     }
 }

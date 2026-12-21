@@ -12,11 +12,13 @@ package screens.ai
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -31,23 +33,29 @@ import java.util.Locale
 
 /**
  * 思考过程容器（与工具调用容器同款外观）。
- * 思考正在流式且正文还没开始时自动展开，让过程可见；用户手动点过之后以其选择为准。
+ * 思考正在流式且正文还没开始时自动展开；用户手动点过之后以其选择为准。
  */
 @Composable
 internal fun AiThinkingBlock(text: String, autoExpand: Boolean) {
-    var userExpanded by remember { mutableStateOf<Boolean?>(null) }
-    val expanded = userExpanded ?: autoExpand
+    var touched by rememberSaveable { mutableStateOf(false) }
+    var userExpanded by rememberSaveable { mutableStateOf(false) }
+    val expanded = if (touched) userExpanded else autoExpand
     val accent = MaterialTheme.colorScheme.primary
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = MaterialTheme.shapes.large,
         border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
-        modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)
+        modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth().clickable { userExpanded = !expanded },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        touched = true
+                        userExpanded = !expanded
+                    },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (autoExpand) {
@@ -103,9 +111,11 @@ internal fun AiThinkingBlock(text: String, autoExpand: Boolean) {
 }
 
 /**
- * 工具调用容器：标题行 + 参数 + 结果都装在里面，调用源文本与结果不会裸放在气泡里。
+ * 工具调用容器：标题行 + 参数 + 结果都装在里面。
  * 卡片在参数还没拿全时就会建出来（转圈），同一张卡片随后补齐参数与结果——按 id 就地更新。
- * 工具返回一律展示（不再有「显示工具返回」开关）。
+ *
+ * 参数和结果都提供「预览 + 展开」：长结果不会把一张卡片撑成几万像素高，
+ * 也不会把整个 LazyColumn 的布局拖垮。
  */
 @Composable
 internal fun AiToolCallBlock(
@@ -113,18 +123,19 @@ internal fun AiToolCallBlock(
     onNavigateToTerminal: () -> Unit,
     onContinue: () -> Unit
 ) {
-    val spec = ToolDispatcher.specOf(segment.call.tool)
+    val spec = remember(segment.call.tool) { ToolDispatcher.specOf(segment.call.tool) }
     val isWrite = spec != null && spec.danger != ToolDanger.READ
     val isError = segment.result?.isError == true || spec == null
     val accent = timelineAccent(segment)
-    // 长结果展开状态
-    var resultExpanded by remember { mutableStateOf(false) }
-    // 整个容器是否折叠（点击标题行切换）
-    var collapsed by remember { mutableStateOf(false) }
+
+    var resultExpanded by rememberSaveable(segment.id) { mutableStateOf(false) }
+    var argsExpanded by rememberSaveable(segment.id) { mutableStateOf(false) }
+    var collapsed by rememberSaveable(segment.id) { mutableStateOf(false) }
+    val resultScroll = rememberScrollState()
 
     // 执行中每 200ms 自刷新一次已耗时（只重组这一张卡片，不牵动消息列表）
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(segment.phase) {
+    LaunchedEffect(segment.phase, segment.id) {
         while (segment.phase == ToolPhase.RUNNING) {
             nowMs = System.currentTimeMillis()
             delay(200)
@@ -149,11 +160,13 @@ internal fun AiToolCallBlock(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = MaterialTheme.shapes.large,
         border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-        modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp)
+        modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth().clickable { collapsed = !collapsed },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { collapsed = !collapsed },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 when {
@@ -220,20 +233,33 @@ internal fun AiToolCallBlock(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                 }
-                val args = segment.call.arguments.entries.joinToString("   ") { entry ->
+
+                val fullArgs = segment.call.arguments.entries.joinToString("   ") { entry ->
                     entry.key + "=" + entry.value.toString().trim('"')
                 }
-                if (args.isNotBlank()) {
+                if (fullArgs.isNotBlank()) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = args,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    val visibleArgs = if (argsExpanded || fullArgs.length <= ARG_PREVIEW_CHARS) {
+                        fullArgs
+                    } else {
+                        fullArgs.take(ARG_PREVIEW_CHARS) + "…"
+                    }
+                    SelectionContainer {
+                        Text(
+                            text = visibleArgs,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (fullArgs.length > ARG_PREVIEW_CHARS) {
+                        TextButton(onClick = { argsExpanded = !argsExpanded }) {
+                            Text(if (argsExpanded) "收起参数" else "展开完整参数（" + fullArgs.length + " 字符）")
+                        }
+                    }
                 }
 
-                // 长任务（安装 / 命令）的实时输出尾部：运行中持续刷新，只展示最新一段
+                // 长任务（安装 / 命令）的实时输出尾部
                 if (segment.phase.isPending && segment.outputTail.isNotBlank()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Surface(
@@ -254,7 +280,6 @@ internal fun AiToolCallBlock(
                 // 左下角：用户可选择不再等待（工具会如实回报「未完成」，进程继续在终端运行）
                 if (segment.phase == ToolPhase.RUNNING && spec != null && spec.canContinue) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    // Material 3 的 Filled 按钮即默认 Button（主色填充容器）
                     Button(onClick = onContinue, shape = CircleShape) {
                         Text("在执行时继续")
                     }
@@ -264,20 +289,35 @@ internal fun AiToolCallBlock(
                 if (result != null) {
                     Spacer(modifier = Modifier.height(6.dp))
                     val full = result.text
-                    val visible = if (resultExpanded || full.length <= 400) full else full.take(400) + "…"
-                    SelectionContainer {
-                        Text(
-                            text = visible,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = if (result.isError) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
+                    val preview = if (resultExpanded || full.length <= RESULT_PREVIEW_CHARS) {
+                        full
+                    } else {
+                        full.take(RESULT_PREVIEW_CHARS) + "…"
                     }
-                    if (full.length > 400) {
+                    SelectionContainer {
+                        Box(
+                            modifier = if (resultExpanded) {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 320.dp)
+                                    .verticalScroll(resultScroll)
+                            } else {
+                                Modifier.fillMaxWidth()
+                            }
+                        ) {
+                            Text(
+                                text = preview,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = if (result.isError) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+                    if (full.length > RESULT_PREVIEW_CHARS) {
                         TextButton(onClick = { resultExpanded = !resultExpanded }) {
                             Text(if (resultExpanded) "收起结果" else "展开完整结果（" + full.length + " 字符）")
                         }
@@ -302,3 +342,9 @@ private fun formatDuration(ms: Long): String =
 
 /** 卡片内实时输出的展示上限（只显示最新一段，避免卡片被刷屏） */
 private const val OUTPUT_PREVIEW_CHARS = 800
+
+/** 参数预览上限；超过后由用户点「展开完整参数」 */
+private const val ARG_PREVIEW_CHARS = 400
+
+/** 结果预览上限；展开后限制最大高度并内部滚动 */
+private const val RESULT_PREVIEW_CHARS = 400

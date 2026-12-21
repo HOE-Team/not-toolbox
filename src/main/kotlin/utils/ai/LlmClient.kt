@@ -24,12 +24,18 @@ import io.ktor.http.isSuccess
 import io.ktor.utils.io.readLine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 
 /** 发送给模型的一条消息 */
 data class LlmMessage(val role: String, val content: String)
@@ -39,24 +45,57 @@ object LlmClient {
 
     /**
      * 进程内共享的 HTTP 客户端。
-     * 每次请求都新建再关闭客户端会导致每轮对话（尤其多轮工具调用）重新做 DNS + TCP + TLS 握手，
-     * 首字延迟被放大，观感上更像「一次性吐出」。
+     *
+     * 不同代理地址需要不同的 `java.net.Proxy`，因此按代理配置缓存客户端；
+     * 直接连接使用 key "direct"。每次请求都新建客户端会重新做 DNS/TCP/TLS 握手，
+     * 首字延迟会被放大。
      */
-    private val client: HttpClient by lazy {
-        HttpClient(CIO) {
-            install(HttpTimeout) {
-                connectTimeoutMillis = 15_000
-                // 给长回答留足时间；流式期间按 socket 空闲计时
-                requestTimeoutMillis = 300_000
-                socketTimeoutMillis = 300_000
+    private val clients = ConcurrentHashMap<String, HttpClient>()
+
+    private fun client(proxyUrl: String?): HttpClient {
+        val normalized = proxyUrl?.trim()?.takeIf { it.isNotEmpty() }
+        val key = normalized ?: "direct"
+        return clients.computeIfAbsent(key) {
+            HttpClient(CIO) {
+                install(HttpTimeout) {
+                    connectTimeoutMillis = 15_000
+                    requestTimeoutMillis = 300_000
+                    socketTimeoutMillis = 300_000
+                }
+                if (normalized != null) {
+                    engine {
+                        proxy = parseProxy(normalized)
+                    }
+                }
             }
         }
     }
 
+    /** 支持 http://host:port、host:port、socks5://host:port（暂不支持代理用户名密码） */
+    private fun parseProxy(raw: String): Proxy {
+        val withScheme = if ("://" in raw) raw else "http://$raw"
+        val uri = try {
+            URI(withScheme)
+        } catch (e: Exception) {
+            throw IllegalArgumentException("代理地址无效：$raw", e)
+        }
+        val host = uri.host?.takeIf { it.isNotBlank() }
+            ?: throw IllegalArgumentException("代理地址缺少主机名：$raw")
+        val isSocks = uri.scheme?.lowercase()?.startsWith("socks") == true
+        val port = if (uri.port > 0) uri.port else if (isSocks) 1080 else 8080
+        val type = if (isSocks) Proxy.Type.SOCKS else Proxy.Type.HTTP
+        return Proxy(type, InetSocketAddress(host, port))
+    }
+
     /** 非流式补全 */
-    suspend fun complete(model: AiModelConfig, apiKey: String, messages: List<LlmMessage>): Result<String> {
+    suspend fun complete(
+        model: AiModelConfig,
+        apiKey: String,
+        messages: List<LlmMessage>,
+        proxyUrl: String? = null
+    ): Result<String> {
         return try {
-            val response = client.post(model.provider.chatCompletionsUrl(model.baseUrl)) {
+            val response = client(proxyUrl).post(model.provider.chatCompletionsUrl(model.baseUrl)) {
                 contentType(ContentType.Application.Json)
                 header("Authorization", "Bearer $apiKey")
                 header("Accept", "application/json")
@@ -91,12 +130,14 @@ object LlmClient {
         apiKey: String,
         messages: List<LlmMessage>,
         onDelta: (String) -> Unit,
-        onReasoning: (String) -> Unit = {}
+        onReasoning: (String) -> Unit = {},
+        proxyUrl: String? = null
     ): Result<String> {
         val full = StringBuilder()
+        var reasoningSeen = false
         return try {
             var sawEvent = false
-            client.preparePost(model.provider.chatCompletionsUrl(model.baseUrl)) {
+            client(proxyUrl).preparePost(model.provider.chatCompletionsUrl(model.baseUrl)) {
                 contentType(ContentType.Application.Json)
                 header("Authorization", "Bearer $apiKey")
                 header("Accept", "text/event-stream")
@@ -116,8 +157,13 @@ object LlmClient {
                     sawEvent = true
                     val payload = trimmed.removePrefix("data:").trim()
                     if (payload == "[DONE]") break
+                    // 网关可能把错误写进 data: 事件里；不能把它当成空增量吞掉
+                    apiError(payload)?.let { throw IllegalStateException("接口返回错误：$it") }
                     val delta = extractDelta(payload)
-                    if (delta.reasoning.isNotEmpty()) onReasoning(delta.reasoning)
+                    if (delta.reasoning.isNotEmpty()) {
+                        reasoningSeen = true
+                        onReasoning(delta.reasoning)
+                    }
                     if (delta.content.isNotEmpty()) {
                         full.append(delta.content)
                         onDelta(delta.content)
@@ -129,7 +175,15 @@ object LlmClient {
                     IllegalStateException("流式响应没有返回任何数据，该网关可能不支持 stream；请在模型设置里关闭「流式输出」。")
                 )
             } else if (full.isEmpty()) {
-                Result.failure(IllegalStateException("流式响应没有返回任何内容"))
+                Result.failure(
+                    IllegalStateException(
+                        if (reasoningSeen) {
+                            "模型只返回了思考内容，没有正文；请重试或关闭思考模式。"
+                        } else {
+                            "流式响应没有返回任何内容"
+                        }
+                    )
+                )
             } else {
                 Result.success(full.toString())
             }
@@ -174,6 +228,20 @@ object LlmClient {
         return "接口返回 HTTP " + status + "：" + body.take(300)
     }
 
+    /** 从 SSE 的 data 载荷里提取网关错误；没有错误返回 null */
+    private fun apiError(payload: String): String? = try {
+        val root = json.parseToJsonElement(payload).jsonObject
+        when (val error = root["error"]) {
+            is JsonObject -> error["message"]?.jsonPrimitive?.contentOrNull
+                ?: error.toString().take(300)
+            is JsonPrimitive -> error.contentOrNull
+            null -> null
+            else -> error.toString().take(300)
+        }
+    } catch (_: Exception) {
+        null
+    }
+
     /** 非流式响应里的正文（部分模型只给 reasoning_content，也一并取用） */
     private fun extractContent(body: String): String? = try {
         val root = json.parseToJsonElement(body).jsonObject
@@ -206,21 +274,21 @@ object LlmClient {
 }
 
 /**
- * 把底层异常翻译成用户能看懂的提示。
- * 全项目只在这里做一次状态码 → 文案的映射（以前 LlmClient 的 describeFailure 与 ChatAgent 各写了一份）。
+ * 把异常原样整理成可读的原始错误报告，不做「请检查网络」这类模糊翻译。
+ *
+ * 保留异常类名、完整 message 和 cause 链，界面直接显示；用户/开发者据此定位
+ * 真正的原因（HTTP 状态、网关错误、TLS/代理异常等）。
  */
-fun mapAiError(e: Throwable): String {
-    val message = e.message ?: e.javaClass.simpleName
-    val lower = message.lowercase()
-    return when {
-        message.contains("401") -> "认证失败（401）：请检查 API Key 是否正确。"
-        message.contains("403") -> "没有访问权限（403）：请检查 API Key 的可用范围或额度。"
-        message.contains("404") -> "接口不存在（404）：请检查 Base URL 与模型名称。"
-        message.contains("429") -> "请求过于频繁或额度不足（429）。"
-        lower.contains("timeout") || lower.contains("timed out") -> "请求超时：请检查网络后重试。"
-        lower.contains("unknownhost") || lower.contains("unresolved") -> "域名解析失败：请检查网络或 Base URL。"
-        lower.contains("connect") -> "连接失败：请检查网络、Base URL 或是否需要代理。"
-        else -> "请求失败：" + message
+fun rawErrorMessage(e: Throwable): String = buildString {
+    var current: Throwable? = e
+    val seen = HashSet<Throwable>()
+    var depth = 0
+    while (current != null && depth < 6 && seen.add(current)) {
+        if (depth > 0) append("\nCaused by: ")
+        append(current.javaClass.name)
+        val message = current.message?.trim()
+        if (!message.isNullOrEmpty()) append(": ").append(message)
+        current = current.cause
+        depth++
     }
-}
-
+}.ifEmpty { e.toString() }

@@ -30,6 +30,27 @@ import java.beans.Visibility
  * 供各处代码通过 `MaterialSymbols.XXX` 引用，避免直接 import 具体图标文件。
  */
 object MaterialSymbols {
+    /** 复制 */
+    val ContentCopy: ImageVector = content_copy
+
+    /** 生成选项 */
+    val Tune: ImageVector = tune
+
+    /** 发送 */
+    val Send: ImageVector = send
+
+    /** 侧栏菜单 */
+    val Menu: ImageVector = menu
+
+    /** 历史记录 */
+    val History: ImageVector = history
+
+    /** 更多 */
+    val MoreVert: ImageVector = more_vert
+
+    /** 下拉箭头 */
+    val ArrowDropDown: ImageVector = arrow_drop_down
+
     /** 概览/首页 */
     val Home: ImageVector = home
 

@@ -8,8 +8,12 @@
 // 工具调用标记的解析与流式隐藏。
 //
 // 格式由本应用自己的提示词规定（见 ToolPrompt），因此解析器**不做**宽容兼容：
-// 标记就是 [TOOL_CALL]，标记后紧跟单行 JSON。写错格式的调用会被当作「格式错误」交给界面展示，
-// 而不是猜测用户的意图（以前那套多括号 / 代码围栏 / 半标记猜测的逻辑既难维护又容易被误触发）。
+// 标记就是 [TOOL_CALL]，标记后紧跟一个 JSON 对象。写错格式的调用会被当作「格式错误」
+// 交给界面展示，而不是猜测用户的意图。
+//
+// 关键约定：流式解析与回合结束的最终解析使用**同一套按块扫描逻辑**。
+// 以前最终解析按行做，模型把 JSON 换行写时会出现「流式建了卡片、最终不执行、
+// JSON 正文漏到回答里、还会多出一张失败卡片」的问题。
 
 package utils.ai
 
@@ -29,41 +33,36 @@ object ToolCodec {
     internal fun payloadOfLine(line: String): String? {
         val trimmed = line.trimStart()
         if (!trimmed.startsWith(TOOL_CALL_MARKER)) return null
-        return trimmed.substring(TOOL_CALL_MARKER.length).trim()
+        val payload = trimmed.substring(TOOL_CALL_MARKER.length).trim()
+        return payload.ifEmpty { null }
     }
 
-    /** 从模型输出中解析出工具调用（只认格式正确的调用行，按出现顺序） */
-    fun parseCalls(text: String): List<ToolCall> =
-        text.split('\n').mapNotNull { line -> payloadOfLine(line)?.let { toCall(it) } }
+    /** 从模型输出中解析出工具调用（按出现顺序，支持跨行 JSON） */
+    fun parseCalls(text: String): List<ToolCall> = scan(text).completeCalls
 
     /**
      * 格式错误的调用原文（标记写了但 JSON 不合法 / 缺字段）。
      * 这些内容同样要从可见正文里剔除，交给界面当错误卡片展示。
      */
-    fun malformedCalls(text: String): List<String> =
-        text.split('\n').mapNotNull { line ->
-            val payload = payloadOfLine(line) ?: return@mapNotNull null
-            if (toCall(payload) == null) line.trim() else null
-        }
+    fun malformedCalls(text: String): List<String> = scan(text).malformedBlocks
 
-    /** 去掉正文里所有调用行（无论是否解析成功），只保留正文 */
-    fun visibleText(text: String): String =
-        text.split('\n').filterNot { payloadOfLine(it) != null }.joinToString("\n").trim()
+    /** 去掉正文里所有调用块（无论是否解析成功），只保留正文 */
+    fun visibleText(text: String): String = scan(text).visible()
 
     /**
-     * 流式场景：把累积原文切成「可以安全显示的正文」与「需要暂存的尾部」。
-     *
-     * 只有两种尾部需要暂存（其余内容立即可见）：
-     * 1. 最后一个调用块的 JSON 还没闭合（参数正在生成，甚至被模型换行写了）
-     * 2. 尾部是标记本身的前缀（如 `[TOOL`，标记写了一半）
-     *
-     * 已闭合的调用行不在这里处理，由 [visibleText] 直接整行剔除。
+     * 用一个一次性的 [StreamScanner] 做最终解析。
+     * 它和流式阶段使用的是同一套「整块结算」逻辑，因此两边不会打架。
      */
-    fun splitForStreaming(text: String): Pair<String, String> {
-        val cut = holdStart(text)
-        return visibleText(text.substring(0, cut)) to text.substring(cut)
-    }
+    private fun scan(text: String): StreamScanner =
+        StreamScanner().apply {
+            append(text)
+            finish()
+        }
 
+    /**
+     * 流式场景的尾部切分只服务于 [StreamScanner] 内部；最终解析与界面都走 scanner，
+     * 不再保留一套独立的 `splitForStreaming`，避免两套逻辑再次漂移。
+     */
     private fun holdStart(text: String): Int {
         val marker = text.lastIndexOf(TOOL_CALL_MARKER)
         if (marker >= 0) {
@@ -131,13 +130,13 @@ object ToolCodec {
     /**
      * 流式增量扫描器：把分块依次喂进来，**只处理新增部分**。
      *
-     * 旧实现每收到一个分块就把整段累积文本重扫一遍（`split('\n')` + `joinToString` + 逐行 JSON 解析），
-     * 长回答下是二次方开销；这里改成「整行/整块结算」：
-     * - 收到换行且该行不是调用行 → 立刻并入可见正文
-     * - 调用块（可能被模型换行写）：JSON 闭口后整块剔除并记为一个调用，未闭口则连行一起留在尾部等下一块
+     * 整块结算规则：
+     * - 收到换行且该行不是调用行 → 立刻并入可见正文；
+     * - 调用块（允许跨行）在 JSON 闭口后整块剔除并记录；
+     * - 找不到配对 `}` 的尾部留在缓冲区，等下一块；[finish] 时统一按格式错误处理。
      *
-     * 注意：这里只服务于**流式显示**与「提前建工具卡片」。真正的执行仍以回合结束时的
-     * [parseCalls] / [malformedCalls]（对整段原文做一次权威解析）为准。
+     * [finish] 之后，[visible] / [completeCalls] / [malformedBlocks] 就是最终结果，
+     * ChatSession 直接消费它们，不再对原文做第二套按行解析。
      */
     class StreamScanner {
         private val raw = StringBuilder()
@@ -149,11 +148,21 @@ object ToolCodec {
         /**
          * 上一条调用块结算时后面还没跟换行。
          * 分块会让这个换行晚一步到达，此时那个空行属于**调用行自己的换行**，
-         * 必须消费掉而不能当作正文里的空行（否则正文会多出一个换行，与一次性解析结果不一致）。
+         * 必须消费掉而不能当作正文里的空行（否则正文会多出一个换行）。
          */
         private var callLineNewlinePending = false
+        private var finished = false
+
+        /**
+         * 是否处于 Markdown 围栏代码块内。
+         *
+         * 提示词明确要求调用不能包进代码块；代码块里的 `[TOOL_CALL]` 多半是模型在解释协议，
+         * 不能真的执行。把它当普通正文显示，避免「解释示例被当成命令」。
+         */
+        private var inFence = false
 
         fun append(chunk: String) {
+            check(!finished) { "StreamScanner 已经 finish，不能再 append" }
             raw.append(chunk)
             settle()
         }
@@ -162,10 +171,10 @@ object ToolCodec {
         val rawText: String get() = raw.toString()
 
         /** 已经完整、且能解析出工具名的调用（按出现顺序） */
-        val completeCalls: List<ToolCall> get() = calls
+        val completeCalls: List<ToolCall> get() = calls.toList()
 
         /** 已经完整、但解析不出来的调用原文 */
-        val malformedBlocks: List<String> get() = malformed
+        val malformedBlocks: List<String> get() = malformed.toList()
 
         /**
          * 尾部是否存在一段「标记已写出、但 JSON 还没闭口」的调用。
@@ -173,6 +182,7 @@ object ToolCodec {
          */
         val hasOpenCallBlock: Boolean
             get() {
+                if (finished || inFence) return false
                 val tail = raw.substring(settledUpTo)
                 if (payloadOfLine(tail) == null) return false
                 val brace = tail.indexOf('{')
@@ -186,6 +196,7 @@ object ToolCodec {
          * （避免误取参数里嵌套的同名字段）。属于确定性读取，不做任何模糊猜测。
          */
         fun peekToolName(): String? {
+            if (finished || inFence) return null
             val tail = raw.substring(settledUpTo)
             if (payloadOfLine(tail) == null) return null
             val toolKeyAt = tail.indexOf("\"tool\"")
@@ -210,9 +221,38 @@ object ToolCodec {
             return null // 右引号还没到
         }
 
-        /** 当前可以安全显示的正文 */
-        fun visible(): String =
-            (settledVisible.toString() + splitForStreaming(raw.substring(settledUpTo)).first).trim()
+        /** 当前可以安全显示的正文（流式期间会暂存未闭口的调用块） */
+        fun visible(): String {
+            if (finished) return settledVisible.toString().trim()
+            val tail = raw.substring(settledUpTo)
+            val visibleTail = when {
+                tail.isEmpty() -> ""
+                inFence -> tail
+                else -> tail.substring(0, holdStart(tail))
+            }
+            return (settledVisible.toString() + visibleTail).trim()
+        }
+
+        /**
+         * 回合结束：结算剩余内容，并把无法闭合的调用块标记为格式错误。
+         * 调用之后 [visible] / [completeCalls] / [malformedBlocks] 即为最终结果。
+         */
+        fun finish() {
+            if (finished) return
+            settle()
+            val tail = raw.substring(settledUpTo)
+            if (tail.isNotEmpty()) {
+                val trimmed = tail.trimStart()
+                if (!inFence && trimmed.startsWith(TOOL_CALL_MARKER)) {
+                    // 标记写了但 JSON 没闭口：当作格式错误，绝不把半截 JSON 当正文
+                    malformed += tail.trim()
+                } else {
+                    settledVisible.append(tail)
+                }
+                settledUpTo = raw.length
+            }
+            finished = true
+        }
 
         private fun settle() {
             while (true) {
@@ -225,7 +265,16 @@ object ToolCodec {
                         settledUpTo = newline + 1
                         continue
                     }
-                    if (payloadOfLine(line) == null) {
+                    val trimmed = line.trimStart()
+                    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+                        // Markdown 围栏代码块：里面的 [TOOL_CALL] 是示例，不是调用
+                        inFence = !inFence
+                        callLineNewlinePending = false
+                        settledVisible.append(line).append('\n')
+                        settledUpTo = newline + 1
+                        continue
+                    }
+                    if (inFence || payloadOfLine(line) == null) {
                         callLineNewlinePending = false
                         settledVisible.append(line).append('\n')
                         settledUpTo = newline + 1
@@ -237,7 +286,7 @@ object ToolCodec {
                 }
                 // 没有完整行了：尾部若正好是一个已闭合的调用块也要结算
                 // （模型不保证在调用行后面补换行，参数一到齐就该把卡片建出来）
-                if (!settleCallBlock()) break
+                if (inFence || !settleCallBlock()) break
                 if (raw.length == settledUpTo) break
             }
         }
@@ -259,6 +308,12 @@ object ToolCodec {
             settledUpTo = end + 1
             if (settledUpTo < raw.length && raw[settledUpTo] == '\n') {
                 settledUpTo++
+                callLineNewlinePending = false
+            } else if (settledUpTo < raw.length && raw[settledUpTo] == '\r' &&
+                settledUpTo + 1 < raw.length && raw[settledUpTo + 1] == '\n'
+            ) {
+                // Windows 换行：把 \r\n 一起消费掉，避免在正文里留下游离的 \r
+                settledUpTo += 2
                 callLineNewlinePending = false
             } else {
                 callLineNewlinePending = true

@@ -21,17 +21,30 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import components.MaterialSymbols
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import utils.ai.AiModelConfig
 import utils.ai.LlmProvider
 import utils.ai.SecretStore
 import utils.ai.ToolDanger
 import utils.ai.ToolDispatcher
+import utils.ai.rawErrorMessage
+import javax.swing.SwingUtilities
 
 /** API Key 自动保存的防抖时长：停止输入这么久之后才加密落盘 */
 private const val KEY_SAVE_DEBOUNCE_MS = 700L
+
+/**
+ * Key 保存使用进程级作用域，而不是表单自己的 `rememberCoroutineScope`。
+ *
+ * 表单在关闭对话框/切换模型时会立即离开组合；如果加密还挂在表单作用域上，
+ * 用户刚输入、还没到 700ms 就去点「完成」时，这次编辑会被直接取消。以前就是如此。
+ */
+private val keySaveScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
 /** 表单里的开关行 */
 @Composable
@@ -61,9 +74,9 @@ private fun AiSwitchRow(
 /**
  * 单个模型的详细配置表单。
  *
- * 所有字段先改在本地草稿上，点「保存」才整体落盘（保存会重置当前对话，因此不能每键都做）。
- * **API Key 例外**：表单会载入已保存密钥的明文，用户可直接就地修改；改动静默防抖后自动加密落盘
- * （`onSaveKey`），不需要重新输入整段，也不必再点表单的「保存」。
+ * 所有字段先改在本地草稿上，点「保存」才整体落盘。
+ * **API Key 例外**：载入已保存密钥的明文，可直接就地修改；停止输入后自动加密落盘。
+ * 关闭/切换模型时还会再 flush 一次，确保防抖窗口内的编辑不会丢。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,43 +85,108 @@ internal fun AiModelForm(
     isActive: Boolean,
     onSave: (AiModelConfig) -> Unit,
     onSaveKey: (encrypted: String, plain: String) -> Unit,
-    onActivate: () -> Unit
+    onActivate: () -> Unit,
+    onDirtyChanged: (Boolean) -> Unit
 ) {
     var draft by remember(model.id) { mutableStateOf(model) }
     // API Key：输入框直接放已保存密钥的明文（默认按密码遮蔽），因此可以改任意一位
-    var keyInput by remember(model.id) { mutableStateOf("") }
+    val keyInputState = remember(model.id) { mutableStateOf("") }
+    var keyInput by keyInputState
 
     /** 已经落盘的密钥明文：用来判断输入框是否有改动（null = 还没载入） */
-    var savedKey by remember(model.id) { mutableStateOf<String?>(null) }
+    val savedKeyState = remember(model.id) { mutableStateOf<String?>(null) }
+    var savedKey by savedKeyState
     var keyVisible by remember(model.id) { mutableStateOf(false) }
+    var keyError by remember(model.id) { mutableStateOf<String?>(null) }
     var providerExpanded by remember { mutableStateOf(false) }
     val dirty = draft != model
+    val keyDirty = savedKey != null && keyInput.trim() != savedKey
+
+    LaunchedEffect(dirty, keyDirty) {
+        onDirtyChanged(dirty || keyDirty)
+    }
 
     // 载入密钥明文（解密放后台线程）。切换模型、或密钥在别处被改写时同步过来；
     // 用户正在输入（与已保存值不同）时不覆盖，避免打字被回滚。
     LaunchedEffect(model.id, model.apiKeyEnc) {
-        if (keyInput.isNotEmpty() && keyInput != savedKey) return@LaunchedEffect
+        val typed = keyInput
         val plain = withContext(Dispatchers.Default) { SecretStore.unprotect(model.apiKeyEnc) }
+        keyError = if (plain.isEmpty() && model.apiKeyEnc.isNotEmpty()) {
+            "已保存的密钥无法解密（可能来自旧版本或已损坏），请重新输入。"
+        } else {
+            null
+        }
+        val userEditing = typed.isNotEmpty() && typed != savedKey
         savedKey = plain
-        keyInput = plain
+        if (!userEditing) keyInput = plain
     }
 
-    // 改动后静默自动保存：防抖到停止输入再加密落盘（每次都加密会明显卡顿）
+    // 改动后静默自动保存：防抖到停止输入再加密落盘
     LaunchedEffect(keyInput, savedKey) {
         val target = keyInput.trim()
         if (savedKey == null || target == savedKey) return@LaunchedEffect
         delay(KEY_SAVE_DEBOUNCE_MS)
-        val encrypted = withContext(Dispatchers.Default) { SecretStore.protect(target) }
+        val encrypted = runCatching {
+            withContext(Dispatchers.Default) { SecretStore.protect(target) }
+        }.getOrElse { error ->
+            keyError = "密钥加密失败：" + rawErrorMessage(error)
+            return@LaunchedEffect
+        }
+        keyError = null
         // 同步草稿里的密文，否则「保存」按钮会把旧密文写回去
         savedKey = target
         draft = draft.copy(apiKeyEnc = encrypted)
         onSaveKey(encrypted, target)
     }
 
+    // 关闭对话框 / 切换模型时，防抖窗口里还没落盘的编辑在这里兜底。
+    // 直接捕获 state 对象而不是值：切换模型时 remember(model.id) 会创建新的 state，
+    // 旧 effect 仍能读到旧模型尚未落盘的输入。
+    DisposableEffect(model.id) {
+        onDispose {
+            val target = keyInputState.value.trim()
+            val saved = savedKeyState.value
+            if (saved != null && target != saved) {
+                val saveKey = onSaveKey
+                keySaveScope.launch {
+                    val encrypted = runCatching { SecretStore.protect(target) }.getOrNull() ?: return@launch
+                    SwingUtilities.invokeLater { saveKey(encrypted, target) }
+                }
+            }
+        }
+    }
+
+    /** 点「保存」时如果 Key 有改动，先加密再连同其他字段一起保存 */
+    fun saveModel() {
+        val target = keyInput.trim()
+        val saved = savedKey
+        if (saved != null && target != saved) {
+            val base = draft
+            keySaveScope.launch {
+                val encrypted = runCatching { SecretStore.protect(target) }.getOrElse { error ->
+                    SwingUtilities.invokeLater {
+                        keyError = "密钥加密失败：" + rawErrorMessage(error)
+                    }
+                    return@launch
+                }
+                SwingUtilities.invokeLater {
+                    keyError = null
+                    savedKey = target
+                    val updated = base.copy(apiKeyEnc = encrypted)
+                    draft = updated
+                    onSaveKey(encrypted, target)
+                    onSave(updated)
+                }
+            }
+        } else {
+            onSave(draft)
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(text = "模型详情", style = MaterialTheme.typography.titleSmall)
-            if (dirty) {
+            if (dirty || keyDirty) {
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "有未保存的改动",
@@ -122,8 +200,8 @@ internal fun AiModelForm(
             }
             Spacer(modifier = Modifier.width(8.dp))
             Button(
-                onClick = { onSave(draft) },
-                enabled = dirty,
+                onClick = { saveModel() },
+                enabled = dirty || keyDirty,
                 shape = androidx.compose.foundation.shape.CircleShape
             ) {
                 Icon(MaterialSymbols.Save, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -211,10 +289,14 @@ internal fun AiModelForm(
 
         OutlinedTextField(
             value = keyInput,
-            onValueChange = { keyInput = it },
+            onValueChange = {
+                keyInput = it
+                keyError = null
+            },
             label = { Text("API Key") },
             placeholder = { Text("粘贴 API Key") },
             singleLine = true,
+            isError = keyError != null,
             // 默认按密码遮蔽，点右侧眼睛图标在「明文 / 遮蔽」之间切换
             visualTransformation = if (keyVisible) {
                 VisualTransformation.None
@@ -237,6 +319,15 @@ internal fun AiModelForm(
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.large
         )
+
+        keyError?.let { error ->
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = error,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
 
         Spacer(modifier = Modifier.height(4.dp))
 

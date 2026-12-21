@@ -35,6 +35,7 @@ import ntb.generated.resources.Res
 import ntb.generated.resources.logo
 import org.jetbrains.compose.resources.painterResource
 import screens.*
+import screens.ai.AiChatHeader
 import screens.ai.AiChatState
 import screens.ai.AiScreen
 import theme.AppTheme
@@ -230,6 +231,41 @@ fun main() = application {
                         backgroundTaskActive = backgroundTasks.isNotEmpty(),
                         onBackgroundTaskClick = { backgroundDialogVisible = true }
                     )
+                },
+                topBar = if (selectedNavIndex == 3) {
+                    {
+                        val model = aiChatState.activeModel
+                        AiChatHeader(
+                            title = aiChatState.conversationTitle ?: "新对话",
+                            statusText = if (aiChatState.busy) {
+                                when (aiChatState.stage) {
+                                    AiChatState.Stage.PREPARING -> "准备会话…"
+                                    AiChatState.Stage.WAITING -> "等待模型响应…"
+                                    AiChatState.Stage.STREAMING -> "正在生成…"
+                                    AiChatState.Stage.IDLE -> null
+                                }
+                            } else {
+                                null
+                            },
+                            modelName = model?.let {
+                                it.name.ifBlank { it.modelName.ifBlank { "未命名模型" } }
+                            } ?: "未配置模型",
+                            models = aiChatState.config.models,
+                            activeModelId = aiChatState.config.activeModelId,
+                            modelSwitchEnabled = model != null && !aiChatState.busy,
+                            onSelectModel = { selected ->
+                                aiChatState.persist(aiChatState.config.copy(activeModelId = selected.id))
+                            },
+                            onOpenDrawer = { aiChatState.historyOpen = true },
+                            onNewConversation = { aiChatState.startNewConversation() },
+                            newConversationEnabled = aiChatState.messages.isNotEmpty() || aiChatState.activeConversationId != null,
+                            onOpenSettings = { aiChatState.modelDialogOpen = true },
+                            onOpenMcp = { aiChatState.mcpDialogOpen = true },
+                            scrolled = aiChatState.headerScrolled
+                        )
+                    }
+                } else {
+                    null
                 },
                 topBarTitle = topBarTitle,
                 topBarProgress = {

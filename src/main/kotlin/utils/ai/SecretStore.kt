@@ -65,7 +65,11 @@ object SecretStore {
                     String(Crypt32Util.cryptUnprotectData(data), StandardCharsets.UTF_8)
                 }
                 stored.startsWith(PREFIX_AES) -> unprotectWithAes(stored.removePrefix(PREFIX_AES))
-                else -> stored // 兼容历史遗留的明文
+                // 历史上 libsecret 写下的 keyring: 值已经无法解密，必须视为空，
+                // 否则会把它原样当作 Bearer token 发出去，只得到 401。
+                stored.startsWith("keyring:") -> ""
+                // 兼容历史遗留的明文（没有已知前缀）
+                else -> stored
             }
         } catch (_: Throwable) {
             ""

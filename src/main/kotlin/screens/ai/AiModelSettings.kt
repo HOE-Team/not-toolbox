@@ -5,7 +5,7 @@
 // Based on: NNETB (©2026 HOE Team, MIT License) and NNETB-For-Linux (©2026 HOE Team, GPL-3.0 License)
 // License: GPL-3.0 (see LICENSE file for details)
 //
-// 模型设置对话框：左侧模型列表（低频操作即时保存），右侧模型表单（草稿 + 保存按钮）
+// 模型设置对话框：左侧模型列表，右侧模型表单（草稿 + 保存按钮）
 
 package screens.ai
 
@@ -15,7 +15,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,10 +32,10 @@ import utils.ai.LlmProvider
 /**
  * 模型设置对话框：左侧模型列表，右侧模型详情表单。
  *
- * 列表操作（新增 / 删除 / 设为当前）即时保存；表单改动先在本地草稿里编辑，点「保存」才落盘。
- * 以前每敲一个字符都会写一次 ai_config.json，还会顺手丢掉整个对话，编辑体验很差。
- *
- * 唯一的例外是 API Key：它是密码框，改动静默防抖后立即落盘（`onSaveKey`），不必再点「保存」。
+ * - 尺寸随窗口自适应（不再是写死的 960×640），小屏/高 DPI 下至少能完整显示；
+ * - 列表操作即时保存；表单改动先在草稿里编辑，点「保存」才落盘；
+ * - 关闭有未保存改动时会二次确认；删除模型也会确认（密钥不可恢复）；
+ * - API Key 的防抖保存由 [AiModelForm] 在关闭时兜底 flush。
  */
 @Composable
 internal fun AiModelDialog(
@@ -46,15 +45,38 @@ internal fun AiModelDialog(
     onDismiss: () -> Unit
 ) {
     var selectedId by remember { mutableStateOf(config.activeModel()?.id ?: "") }
+    var dirty by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<AiModelConfig?>(null) }
+    var pendingSelect by remember { mutableStateOf<String?>(null) }
+    var pendingCreate by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+
+    fun createModel() {
+        val created = AiModelConfig(
+            id = "m" + System.nanoTime(),
+            name = "新模型",
+            modelName = "",
+            provider = LlmProvider.OPENAI
+        )
+        onConfigChange(config.addModel(created))
+        selectedId = created.id
+    }
+
+    fun requestClose() {
+        if (dirty) confirmDiscard = true else onDismiss()
+    }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { requestClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.width(960.dp).height(640.dp)
+            modifier = Modifier
+                .widthIn(max = 1100.dp)
+                .heightIn(max = 760.dp)
+                .fillMaxSize(0.92f)
         ) {
             Column(modifier = Modifier.fillMaxSize().padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -65,7 +87,7 @@ internal fun AiModelDialog(
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Button(
-                        onClick = onDismiss,
+                        onClick = { requestClose() },
                         shape = CircleShape,
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
                     ) {
@@ -81,14 +103,7 @@ internal fun AiModelDialog(
                     Column(modifier = Modifier.width(280.dp).fillMaxHeight()) {
                         Button(
                             onClick = {
-                                val created = AiModelConfig(
-                                    id = "m" + System.currentTimeMillis(),
-                                    name = "新模型",
-                                    modelName = "",
-                                    provider = LlmProvider.OPENAI
-                                )
-                                onConfigChange(config.addModel(created))
-                                selectedId = created.id
+                                if (dirty) pendingCreate = true else createModel()
                             },
                             modifier = Modifier.fillMaxWidth().height(48.dp),
                             shape = CircleShape
@@ -103,13 +118,18 @@ internal fun AiModelDialog(
                         AiModelList(
                             config = config,
                             selectedId = selectedId,
-                            onSelect = { selectedId = it },
+                            onSelect = { id ->
+                                if (id != selectedId) {
+                                    if (dirty) pendingSelect = id else selectedId = id
+                                }
+                            },
                             onConfigChange = { updated ->
                                 if (selectedId !in updated.models.map { it.id }) {
                                     selectedId = updated.models.firstOrNull()?.id ?: ""
                                 }
                                 onConfigChange(updated)
-                            }
+                            },
+                            onDeleteRequest = { pendingDelete = it }
                         )
                     }
 
@@ -141,13 +161,117 @@ internal fun AiModelDialog(
                                         plain
                                     )
                                 },
-                                onActivate = { onConfigChange(config.copy(activeModelId = selected.id)) }
+                                onActivate = { onConfigChange(config.copy(activeModelId = selected.id)) },
+                                onDirtyChanged = { dirty = it }
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    pendingDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            icon = { Icon(MaterialSymbols.Delete, contentDescription = null) },
+            title = { Text("删除这个模型？") },
+            text = {
+                Text(
+                    "「${target.name.ifBlank { target.modelName.ifBlank { "未命名模型" } }}」的配置和已保存密钥会被删除，无法恢复。",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDelete = null
+                        val updated = config.withoutModel(target.id)
+                        if (selectedId == target.id) {
+                            selectedId = updated.models.firstOrNull()?.id ?: ""
+                        }
+                        onConfigChange(updated)
+                    }
+                ) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+            }
+        )
+    }
+
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text("放弃未保存的修改？") },
+            text = {
+                Text(
+                    "当前模型还有未保存的改动，关闭后会丢失。",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmDiscard = false
+                        onDismiss()
+                    }
+                ) { Text("放弃并关闭") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDiscard = false }) { Text("继续编辑") }
+            }
+        )
+    }
+
+    pendingSelect?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingSelect = null },
+            title = { Text("切换模型？") },
+            text = {
+                Text(
+                    "当前模型还有未保存的改动，切换后会丢失。",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        dirty = false
+                        selectedId = target
+                        pendingSelect = null
+                    }
+                ) { Text("放弃并切换") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingSelect = null }) { Text("取消") }
+            }
+        )
+    }
+
+    if (pendingCreate) {
+        AlertDialog(
+            onDismissRequest = { pendingCreate = false },
+            title = { Text("新增模型？") },
+            text = {
+                Text(
+                    "当前模型还有未保存的改动，新增模型会丢失这些改动。",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingCreate = false
+                        dirty = false
+                        createModel()
+                    }
+                ) { Text("放弃并新增") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCreate = false }) { Text("取消") }
+            }
+        )
     }
 }
 
@@ -160,7 +284,8 @@ private fun ColumnScope.AiModelList(
     config: AiAppConfig,
     selectedId: String,
     onSelect: (String) -> Unit,
-    onConfigChange: (AiAppConfig) -> Unit
+    onConfigChange: (AiAppConfig) -> Unit,
+    onDeleteRequest: (AiModelConfig) -> Unit
 ) {
     Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
         Column(modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
@@ -171,7 +296,7 @@ private fun ColumnScope.AiModelList(
                     active = model.id == config.activeModelId,
                     onClick = { onSelect(model.id) },
                     onActivate = { onConfigChange(config.copy(activeModelId = model.id)) },
-                    onDelete = { onConfigChange(config.withoutModel(model.id)) }
+                    onDelete = { onDeleteRequest(model) }
                 )
                 Spacer(modifier = Modifier.height(6.dp))
             }
@@ -278,4 +403,3 @@ private fun AiModelListItem(
         }
     }
 }
-

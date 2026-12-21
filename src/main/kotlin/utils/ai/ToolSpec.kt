@@ -47,7 +47,9 @@ data class ToolSpec(
      */
     val canContinue: Boolean = false,
     val params: List<ToolParamSpec> = emptyList(),
-    val danger: ToolDanger = ToolDanger.READ
+    val danger: ToolDanger = ToolDanger.READ,
+    /** MCP 工具原始 JSON Schema；工具提示词会附带，方便模型构造参数 */
+    val inputSchema: String? = null
 )
 
 /** 工具定义 + 实现 */
@@ -100,6 +102,9 @@ object ToolPrompt {
             }
             sb.append(" — ").append(spec.description)
             if (spec.danger != ToolDanger.READ) sb.append("【需用户确认】")
+            if (!spec.inputSchema.isNullOrBlank()) {
+                sb.append(" 参数JSON Schema: ").append(spec.inputSchema)
+            }
             sb.append('\n')
         }
         return sb.toString()

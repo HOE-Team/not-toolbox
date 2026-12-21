@@ -41,7 +41,7 @@
 
 ## 本地预览
 
-站点没有构建步骤，也没有第三方运行时依赖。直接打开 `index.html`，或启动本地静态服务器：
+站点没有构建步骤，也没有第三方运行时依赖。图标通过外部 SVG sprite 引用，请使用本地静态服务器预览（部分浏览器会拦截直接双击 `index.html` 时的跨文件 SVG 引用）：
 
 ```bash
 python3 -m http.server 8080 --directory website
@@ -59,6 +59,7 @@ website/
 ├── README.md
 └── assets/
     ├── logo.png                # 项目徽标
+    ├── icons.svg               # SVG 图标 sprite（菜单、箭头、GitHub 等）
     ├── fonts/
     │   ├── OFL.txt             # Poppins 字体许可文本
     │   ├── Poppins-Medium.ttf  # Poppins 字体，OFL 许可

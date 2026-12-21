@@ -13,8 +13,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -33,7 +36,9 @@ import utils.ai.ToolDispatcher
 
 /**
  * 会修改系统的工具调用在真正执行前征求用户同意。
- * 用户拒绝后模型会收到「用户拒绝执行」，并被要求停止重试。
+ *
+ * 必须展示**完整**参数：命令被截断时，用户批准的是自己没看见的尾部，确认就失去意义。
+ * 参数区可滚动、可选中，长命令不会把对话框撑出屏幕。
  */
 @Composable
 internal fun AiConfirmDialog(
@@ -70,17 +75,23 @@ internal fun AiConfirmDialog(
                     shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = call.summary(),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(10.dp)
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = call.fullSummary(),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 280.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(10.dp)
+                        )
+                    }
                 }
                 if (isShell) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "仅在你完全信任模型输出时才允许执行。",
+                        text = "仅在你完全信任模型输出、并确认上面命令的每一段时才允许执行。",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error
                     )

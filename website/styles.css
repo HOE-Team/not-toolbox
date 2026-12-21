@@ -134,13 +134,6 @@ ul {
   outline-offset: 4px;
 }
 
-.svg-sprite {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-}
-
 .icon {
   width: 20px;
   height: 20px;
@@ -323,14 +316,6 @@ ul {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-
-.banner-dot {
-  width: 6px;
-  height: 6px;
-  flex: 0 0 auto;
-  background: #67e8f9;
-  box-shadow: 0 0 12px rgba(103, 232, 249, 0.55);
 }
 
 .banner-copy p {
@@ -736,12 +721,6 @@ ul {
 
 .manager-summary {
   max-width: 720px;
-}
-
-.manager-summary h2 {
-  font-size: clamp(1.6rem, 2.4vw, 2.15rem);
-  line-height: 1.25;
-  letter-spacing: -0.025em;
 }
 
 .manager-summary > p:last-child {
@@ -1706,10 +1685,6 @@ ul {
   .banner-copy {
     flex: 1 1 100%;
     align-items: flex-start;
-  }
-
-  .banner-dot {
-    margin-top: 6px;
   }
 
   .banner-copy p {

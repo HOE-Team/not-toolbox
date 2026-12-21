@@ -68,7 +68,9 @@ data class AiAppConfig(
     val models: List<AiModelConfig> = emptyList(),
     val activeModelId: String? = null,
     /** 「在终端执行任意命令」工具：默认关闭 */
-    val shellToolEnabled: Boolean = false
+    val shellToolEnabled: Boolean = false,
+    /** MCP 服务器列表（配置/密钥保存于 ai_config.json） */
+    val mcpServers: List<McpServer> = emptyList()
 ) {
     fun activeModel(): AiModelConfig? {
         models.firstOrNull { it.id == activeModelId }?.let { return it }
