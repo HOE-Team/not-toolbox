@@ -7,6 +7,9 @@ on:
     paths:
       - "website/**"
       - ".github/workflows/webpage-deploy.yaml"
+  release:
+    types:
+      - published
   workflow_dispatch:
 
 permissions:
@@ -28,6 +31,20 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Generate release metadata
+        run: |
+          TAG="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          if [ -z "$TAG" ]; then
+            TAG="$(git rev-parse --short HEAD)"
+            COMMIT="$(git rev-parse HEAD)"
+          else
+            COMMIT="$(git rev-list -n 1 "$TAG")"
+          fi
+          python3 -c 'import json, sys; json.dump({"tag": sys.argv[1], "commit": sys.argv[2]}, open("website/release-info.json", "w", encoding="utf-8"))' "$TAG" "$COMMIT"
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

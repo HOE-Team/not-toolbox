@@ -36,7 +36,11 @@
   --inverse-muted: #50504d;
   --inverse-line: #c8c8c2;
   --accent: #ed1c24;
-  --gradient-ai: linear-gradient(100deg, #c4b5fd 0%, #f0abfc 43%, #67e8f9 100%);
+  --gradient-ai:
+    radial-gradient(ellipse at 18% 32%, rgba(196, 181, 253, 0.85) 0%, rgba(196, 181, 253, 0) 68%),
+    radial-gradient(ellipse at 78% 25%, rgba(240, 171, 252, 0.85) 0%, rgba(240, 171, 252, 0) 68%),
+    radial-gradient(ellipse at 55% 82%, rgba(103, 232, 249, 0.85) 0%, rgba(103, 232, 249, 0) 70%),
+    linear-gradient(115deg, #c4b5fd 0%, #f0abfc 28%, #67e8f9 55%, #f0abfc 78%, #c4b5fd 100%);
   --container: 1240px;
   --gutter: 32px;
   --header-height: 72px;
@@ -207,12 +211,54 @@ ul {
   letter-spacing: -0.035em;
 }
 
-.section-heading > p:last-child {
+.section-heading > p:last-child,
+.manager-summary > p:last-child {
   max-width: 730px;
   margin-top: 24px;
   color: var(--ink-muted);
   font-size: clamp(15px, 1.25vw, 17px);
   line-height: 1.85;
+}
+
+.agent-credit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+  color: var(--ink-muted);
+  font-family: var(--font-display);
+  font-size: clamp(13px, 1.1vw, 15px);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.01em;
+}
+
+.agent-credit-brand {
+  background: linear-gradient(90deg, #228b22 0%, #1e90ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: #1e90ff;
+  -webkit-text-fill-color: transparent;
+  font-weight: 700;
+  transition: filter 0.2s ease;
+}
+
+.agent-credit-brand:hover {
+  filter: brightness(1.2);
+}
+
+.agent-credit-logo-link {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.agent-credit-logo {
+  width: 1.5em;
+  height: 1.5em;
+  flex: 0 0 auto;
+  object-fit: contain;
 }
 
 .section-heading--split {
@@ -368,14 +414,15 @@ ul {
   top: 0;
   z-index: 100;
   border-bottom: 1px solid var(--line);
-  background: rgba(0, 0, 0, 0.94);
+  background: rgba(5, 5, 5, 0.92);
   transition: border-color 0.2s ease;
 }
 
 @supports (backdrop-filter: blur(1px)) {
   .site-header {
-    background: rgba(0, 0, 0, 0.86);
-    backdrop-filter: blur(12px);
+    background: rgba(5, 5, 5, 0.45);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    backdrop-filter: blur(20px) saturate(160%);
   }
 }
 
@@ -620,9 +667,31 @@ ul {
   margin-right: -0.04em;
   color: transparent;
   background-image: var(--gradient-ai);
+  background-size: 150% 170%, 130% 150%, 160% 170%, 200% 200%;
+  background-position: 15% 25%, 85% 15%, 45% 80%, 0% 0%;
+  background-repeat: no-repeat;
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
+  animation: gradient-flow 10s ease-in-out infinite;
+}
+
+@keyframes gradient-flow {
+  0% {
+    background-position: 15% 25%, 85% 15%, 45% 80%, 0% 0%;
+  }
+
+  33% {
+    background-position: 60% 65%, 30% 70%, 80% 35%, 35% 55%;
+  }
+
+  66% {
+    background-position: 90% 40%, 70% 85%, 20% 50%, 75% 30%;
+  }
+
+  100% {
+    background-position: 15% 25%, 85% 15%, 45% 80%, 0% 0%;
+  }
 }
 
 @supports not ((background-clip: text) or (-webkit-background-clip: text)) {
@@ -723,13 +792,6 @@ ul {
   max-width: 720px;
 }
 
-.manager-summary > p:last-child {
-  margin-top: 20px;
-  color: var(--ink-muted);
-  font-size: 14px;
-  line-height: 1.8;
-}
-
 /* ---------- Agent workflow ---------- */
 
 .agent-section {
@@ -748,23 +810,44 @@ ul {
 }
 
 .workflow-steps {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
   border-top: 1px solid var(--line);
 }
 
 .workflow-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
   width: 100%;
   padding: 22px 20px;
   border-bottom: 1px solid var(--line);
   background: transparent;
   color: #ffffff;
+  cursor: pointer;
   transition: background-color 0.2s ease;
 }
 
-.workflow-step:hover {
+.workflow-step:hover,
+.workflow-step.is-active {
   background: #0d0d0d;
 }
 
+.workflow-icon {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+}
+
+.workflow-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
 .workflow-copy {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -783,39 +866,27 @@ ul {
   line-height: 1.75;
 }
 
-.security-note {
-  margin-top: 24px;
-  padding: 18px;
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  border: 1px solid #333333;
-  background: #0a0a0a;
-  color: #999999;
-  font-size: 12px;
-  line-height: 1.75;
-}
-
-.security-note .icon {
-  margin-top: 2px;
-  color: #ffffff;
-}
-
-.security-note p {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.security-note strong {
-  color: #ffffff;
-  font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: 700;
-}
-
 .workflow-visual {
   min-width: 0;
+}
+
+.workflow-carousel {
+  overflow: hidden;
+}
+
+.workflow-track {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  transition: transform 0.55s cubic-bezier(0.22, 0.61, 0.36, 1);
+  will-change: transform;
+}
+
+.workflow-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 /* ---------- Feature matrix ---------- */
@@ -1021,6 +1092,57 @@ ul {
 
 .download-section .section-heading > p:last-child {
   color: var(--inverse-muted);
+}
+
+.download-section .section-heading {
+  margin-bottom: 18px;
+}
+
+.release-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin: 0 0 clamp(24px, 3vw, 32px);
+  color: var(--inverse-muted);
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.release-hint-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.release-hint-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  object-fit: contain;
+  filter: brightness(0);
+  opacity: 0.72;
+}
+
+.release-hint-code {
+  padding: 3px 6px;
+  border: 1px solid var(--inverse-line);
+  color: var(--inverse-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.release-hint-code[href] {
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.release-hint-code[href]:hover {
+  border-color: var(--inverse-ink);
+  background: var(--inverse-ink);
+  color: var(--bg-inverse);
 }
 
 .download-section :focus-visible {
@@ -1755,11 +1877,6 @@ ul {
   .workflow-copy small {
     font-size: 12px;
     line-height: 1.65;
-  }
-
-  .security-note {
-    padding: 14px;
-    font-size: 11px;
   }
 
   .feature-grid {
