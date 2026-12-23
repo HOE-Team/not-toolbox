@@ -2,7 +2,7 @@
 setlocal
 
 echo [INFO] Copying files...
-copy ..\build\libs\NTB-all.jar .\NTB-shrunk.jar >nul
+copy ..\build\libs\NTB-shrunk.jar .\NTB-shrunk.jar >nul
 
 if exist .\staging rmdir /s /q .\staging
 mkdir .\staging

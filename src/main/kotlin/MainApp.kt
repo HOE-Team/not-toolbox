@@ -26,6 +26,7 @@ import components.AppScaffold
 import components.BackgroundTaskDialog
 import components.MaterialSymbols
 import components.NavRail
+import components.TopBar
 import config.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -38,6 +39,7 @@ import screens.*
 import screens.ai.AiChatHeader
 import screens.ai.AiChatState
 import screens.ai.AiScreen
+import screens.SystemInfoOverviewScreen
 import theme.AppTheme
 import theme.LocalWavyProgress
 import utils.*
@@ -101,8 +103,13 @@ fun main() = application {
         }
 
         var selectedNavIndex by remember { mutableStateOf(0) }
+        var systemInfoOpen by remember { mutableStateOf(false) }
         var backgroundDialogVisible by remember { mutableStateOf(false) }
         val backgroundTasks by BackgroundTaskManager.tasks.collectAsState()
+
+        LaunchedEffect(selectedNavIndex) {
+            if (selectedNavIndex != 0) systemInfoOpen = false
+        }
         LaunchedEffect(backgroundTasks.isEmpty()) {
             if (backgroundTasks.isEmpty()) backgroundDialogVisible = false
         }
@@ -208,13 +215,17 @@ fun main() = application {
             )
         }
 
-        val topBarTitle = when (selectedNavIndex) {
-            1 -> "包"
-            2 -> "终端"
-            3 -> "AI助手"
-            4 -> "设置"
-            5 -> "关于"
-            else -> resolveGreeting(GreetingMode.fromName(greetingMode), displayName, customGreeting)
+        val topBarTitle = if (systemInfoOpen) {
+            "系统信息"
+        } else {
+            when (selectedNavIndex) {
+                1 -> "包"
+                2 -> "终端"
+                3 -> "AI助手"
+                4 -> "设置"
+                5 -> "关于"
+                else -> resolveGreeting(GreetingMode.fromName(greetingMode), displayName, customGreeting)
+            }
         }
 
         AppTheme(
@@ -227,13 +238,29 @@ fun main() = application {
                 startBar = {
                     NavRail(
                         selectedIndex = selectedNavIndex,
-                        onSelection = { selectedNavIndex = it },
+                        onSelection = {
+                            selectedNavIndex = it
+                            systemInfoOpen = false
+                        },
                         backgroundTaskActive = backgroundTasks.isNotEmpty(),
                         onBackgroundTaskClick = { backgroundDialogVisible = true }
                     )
                 },
-                topBar = if (selectedNavIndex == 3) {
-                    {
+                topBar = when {
+                    systemInfoOpen -> {
+                        {
+                            TopBar(
+                                title = "系统信息",
+                                navigationIcon = {
+                                    FilledTonalIconButton(onClick = { systemInfoOpen = false }) {
+                                        Icon(MaterialSymbols.ArrowBack, "返回首页")
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    selectedNavIndex == 3 -> {
+                        {
                         val model = aiChatState.activeModel
                         AiChatHeader(
                             title = aiChatState.conversationTitle ?: "新对话",
@@ -263,9 +290,9 @@ fun main() = application {
                             onOpenMcp = { aiChatState.mcpDialogOpen = true },
                             scrolled = aiChatState.headerScrolled
                         )
+                        }
                     }
-                } else {
-                    null
+                    else -> null
                 },
                 topBarTitle = topBarTitle,
                 topBarProgress = {
@@ -460,7 +487,11 @@ fun main() = application {
                         }
                     )
                     5 -> AboutScreen()
-                    else -> HomeScreen()
+                    else -> if (systemInfoOpen) {
+                        SystemInfoOverviewScreen()
+                    } else {
+                        HomeScreen(onOpenSystemInfo = { systemInfoOpen = true })
+                    }
                 }
             }
             }

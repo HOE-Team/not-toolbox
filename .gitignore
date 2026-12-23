@@ -50,6 +50,9 @@ replay_pid*
 # Local backups
 /backup/
 
+# Local release bundles
+/dist/
+
 # Python cache
 __pycache__/
 *.pyc

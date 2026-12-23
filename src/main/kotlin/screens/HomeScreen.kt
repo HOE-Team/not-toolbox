@@ -38,7 +38,7 @@ import utils.systemSnapshotFlow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen() {
+fun HomeScreen(onOpenSystemInfo: () -> Unit = {}) {
     // 采集完全在后台线程进行，UI 线程只订阅结果。
     // 注意：这里绝不能直接引用 SystemInfoProvider 的成员，否则会在 UI 线程触发 OSHI 初始化。
     LaunchedEffect(Unit) { runSystemInfoRefreshLoop() }
@@ -49,7 +49,7 @@ fun HomeScreen() {
         // 首次数据未就绪：转圈占位，UI 线程保持空闲
         HomeLoadingHint()
     } else {
-        HomeContent(current)
+        HomeContent(current, onOpenSystemInfo)
     }
 }
 
@@ -70,7 +70,7 @@ private fun HomeLoadingHint() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeContent(snapshot: SystemSnapshot) {
+private fun HomeContent(snapshot: SystemSnapshot, onOpenSystemInfo: () -> Unit) {
     val systemInfo = snapshot.systemInfo
     val systemOverview = snapshot.overview
     val networkIO = snapshot.networkIO
@@ -108,6 +108,7 @@ private fun HomeContent(snapshot: SystemSnapshot) {
             add {
                 RAMStatCard(
                     frequency = systemInfo.ram.frequency,
+                    ratedFrequency = systemInfo.ram.ratedFrequency,
                     used = systemInfo.ram.used,
                     total = systemInfo.ram.total,
                     usage = systemInfo.ram.usage,
@@ -183,6 +184,7 @@ private fun HomeContent(snapshot: SystemSnapshot) {
             // 系统概览占满整行宽度。
             SystemOverviewCard(
                 overview = systemOverview,
+                onOpenOverview = onOpenSystemInfo,
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(spacing))

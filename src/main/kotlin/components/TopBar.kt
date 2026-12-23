@@ -7,7 +7,6 @@
 
 package components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -17,14 +16,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -41,6 +38,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun TopBar(
     title: String = "概览",
+    navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     Surface(color = MaterialTheme.colorScheme.background) {
@@ -51,15 +49,10 @@ fun TopBar(
                 .padding(start = 20.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 标题左侧的强调色条：Expressive 风格的页面锚点
-            Spacer(
-                modifier = Modifier
-                    .width(6.dp)
-                    .height(34.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-            )
-            Spacer(modifier = Modifier.width(14.dp))
+            if (navigationIcon != null) {
+                navigationIcon()
+                Spacer(modifier = Modifier.width(6.dp))
+            }
 
             BoxWithConstraints(
                 modifier = Modifier.weight(1f),

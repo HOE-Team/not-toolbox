@@ -22,7 +22,7 @@
 [Setup]
 AppId={{3189BC08-A081-436D-B344-A535CD722811}}
 AppName=NOT Toolbox
-AppVersion=1.0.7-RC1
+AppVersion=O-1.0.7.1-w52a
 AppPublisher=HOE Team
 AppPublisherURL=https://hoe-team.github.io
 AppSupportURL=https://hoe-team.xyz/contact-us.html
@@ -44,7 +44,7 @@ WizardStyle=modern
 DisableProgramGroupPage=no
 UninstallDisplayIcon={app}\logo-uninstall.ico
 AppCopyright=Copyright (C) 2026 HOE Team. 保留部分权利。
-VersionInfoVersion=1.0.6.5
+VersionInfoVersion=1.0.7.1
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

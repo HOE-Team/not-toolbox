@@ -78,7 +78,7 @@ fun AboutScreen() {
         Spacer(modifier = Modifier.height(16.dp))
         // 描述（居中）
         Text(
-            text = "一款跨平台、功能强大、去本地化的工具集",
+            text = "AI 时代的包管理器前端",
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
@@ -100,7 +100,7 @@ fun AboutScreen() {
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "版本：O-1.0.7.1-w45b",
+            text = "版本：O-1.0.7.1-w52a",
             style = MaterialTheme.typography.bodyMedium
         )
 

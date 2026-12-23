@@ -15,7 +15,8 @@ data class CPUInfo(
 )
 
 data class RAMInfo(
-    val frequency: Long,  // MHz
+    val frequency: Long,  // 当前配置速率，MT/s（Windows ConfiguredClockSpeed）
+    val ratedFrequency: Long = 0L,  // 内存颗粒额定速率，MT/s（Windows Speed）
     val used: Double,  // GB
     val total: Double,  // GB
     val usage: Double  // percentage 0-100
@@ -87,4 +88,50 @@ data class BluetoothInfo(
     val hasAdapter: Boolean,        // 是否有蓝牙适配器
     val adapterModel: String,       // 蓝牙适配器型号
     val isDetecting: Boolean = false // 是否正在后台检测中
+)
+
+/** 静态硬件/系统信息，用于「系统信息」总览页（不含实时占用率与速率）。 */
+data class StaticCpuInfo(
+    val model: String,
+    val vendor: String,
+    val stepping: String,
+    val identifier: String,
+    val physicalCores: Int,
+    val logicalCores: Int
+)
+
+data class StaticDiskInfo(
+    val name: String,
+    val mount: String,
+    val model: String,
+    val totalGB: Double
+)
+
+data class StaticSystemInfo(
+    val computerName: String,
+    val osVersion: String,
+    val architecture: String,
+    val platform: String,
+    val manufacturer: String,
+    val cpu: StaticCpuInfo,
+    val ramTotalGB: Double,
+    val ramConfiguredSpeedMTs: Long,
+    val ramRatedSpeedMTs: Long,
+    val gpus: List<String>,
+    val disks: List<StaticDiskInfo>,
+    val screenResolution: String,
+    val screenScalePercent: Int,
+    val hasBattery: Boolean,
+    val batteryHealth: String,
+    val batteryCycleCount: Int,
+    val hasBluetooth: Boolean,
+    val bluetoothAdapter: String,
+    val networkAdapters: List<String>,
+    val networkConnectionType: NetworkConnectionType,
+    val networkOperator: String,
+    val networkIpv4: String,
+    val networkMac: String,
+    val javaVersion: String,
+    val commandLabel: String = "",
+    val commandOutput: String = ""
 )

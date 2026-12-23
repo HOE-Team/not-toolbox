@@ -25,9 +25,15 @@ import kotlin.concurrent.thread
 object SystemInfoProvider {
     private val si = SystemInfo()
     private val hardware = si.hardware
-    // 缓存的内存频率（MHz），异步填充以避免阻塞调用
+    // 缓存的内存速率（MT/s），异步填充以避免阻塞调用。
+    // configured = 当前配置速率（WMI ConfiguredClockSpeed）；
+    // rated = 颗粒额定速率（WMI Speed）。
     @Volatile
-    private var memFreqMHzCached: Long = 0L
+    private var memConfiguredSpeedCached: Long = 0L
+    @Volatile
+    private var memRatedSpeedCached: Long = 0L
+
+    private data class MemorySpeeds(val configured: Long, val rated: Long)
 
     // 一次性探测的完成标志：首次采集前会等待它们（带超时），以保证首帧数据完整。
     // bluetooth 用已有的 bluetoothInitialized。
@@ -53,8 +59,9 @@ object SystemInfoProvider {
     private fun detectMemFreqAsync() {
         thread(start = true, isDaemon = true) {
             try {
-                val v = detectMemFreq()
-                if (v > 0L) memFreqMHzCached = v
+                val speeds = detectMemorySpeeds()
+                if (speeds.configured > 0L) memConfiguredSpeedCached = speeds.configured
+                if (speeds.rated > 0L) memRatedSpeedCached = speeds.rated
             } catch (_: Exception) {
             } finally {
                 memFreqInitialized = true
@@ -62,8 +69,16 @@ object SystemInfoProvider {
         }
     }
 
-    private fun detectMemFreq(): Long {
-        // 基于反射的探测（沿用此前的启发式策略）
+    /**
+     * 读取内存速率。
+     *
+     * Windows 的 Win32_PhysicalMemory 同时提供：
+     * - Speed：内存颗粒的额定速率（例如 LPDDR5-6400 可能显示 6400）
+     * - ConfiguredClockSpeed：当前平台实际配置的速率（例如被限制为 5200）
+     *
+     * 两者不能混为一谈，因此这里分别返回 configured 与 rated，界面同时展示。
+     */
+    private fun detectMemorySpeeds(): MemorySpeeds {
         try {
             val memory = hardware.memory
             var physList: List<*>? = null
@@ -82,22 +97,27 @@ object SystemInfoProvider {
 
             if (!physList.isNullOrEmpty()) {
                 val first = physList[0]
-                val methods = first?.javaClass?.methods?.filter { it.parameterCount == 0 }?.map { it.name } ?: emptyList()
-                val preferred = methods.firstOrNull { it.contains("Clock", true) || it.contains("Speed", true) || it.contains("Freq", true) || it.contains("Configured", true) }
-                var freqVal: Long? = null
-                if (preferred != null) {
-                    freqVal = tryGetLongProp(first, arrayOf(preferred))
-                }
-                if (freqVal == null) {
-                    freqVal = tryGetLongProp(first, arrayOf("getConfiguredClockSpeed", "getClockSpeed", "getSpeed", "getFrequency", "getCurrentSpeed", "getSpeedMhz"))
-                }
-
-                if (freqVal != null) {
-                    return when {
-                        freqVal > 1_000_000L -> freqVal / 1_000_000L
-                        freqVal > 10000L -> freqVal / 1000L
-                        else -> freqVal
-                    }
+                val configuredRaw = tryGetLongProp(
+                    first,
+                    arrayOf(
+                        "getConfiguredClockSpeed",
+                        "getConfiguredMemorySpeed",
+                        "getClockSpeed",
+                        "getFrequency",
+                        "getCurrentSpeed"
+                    )
+                )
+                val ratedRaw = tryGetLongProp(
+                    first,
+                    arrayOf("getSpeed", "getRatedSpeed", "getMaxSpeed", "getSpeedMhz")
+                )
+                val configured = configuredRaw?.let(::normalizeMemorySpeed) ?: 0L
+                val rated = ratedRaw?.let(::normalizeMemorySpeed) ?: 0L
+                if (configured > 0L || rated > 0L) {
+                    return MemorySpeeds(
+                        configured = if (configured > 0L) configured else rated,
+                        rated = rated
+                    )
                 }
             }
         } catch (_: Exception) {
@@ -105,52 +125,76 @@ object SystemInfoProvider {
 
         // 平台相关的兜底方案
         val os = System.getProperty("os.name").lowercase()
-        
+
         if (os.contains("windows")) {
-            // Windows 兜底方案
-            try {
-                val out = executeCommand("powershell -Command \"Get-CimInstance -ClassName Win32_PhysicalMemory | Select-Object -ExpandProperty Speed\"")
-                val lines = out.lines().map { it.trim() }.filter { it.matches(Regex("^\\d+$")) }
-                if (lines.isNotEmpty()) {
-                    val v = lines[0].toLongOrNull()
-                    if (v != null) return v
-                }
-            } catch (_: Exception) {
+            val configured = queryWindowsMemorySpeed("ConfiguredClockSpeed")
+            val rated = queryWindowsMemorySpeed("Speed")
+            if (configured > 0L || rated > 0L) {
+                return MemorySpeeds(
+                    configured = if (configured > 0L) configured else rated,
+                    rated = rated
+                )
             }
         } else if (os.contains("linux")) {
-            // 使用 dmidecode 的 Linux 兜底方案
-            try {
-                val out = executeCommand("sudo dmidecode -t memory 2>/dev/null || dmidecode -t memory 2>/dev/null")
-                val lines = out.lines()
-                for (line in lines) {
-                    if (line.contains("Speed:", ignoreCase = true)) {
-                        val parts = line.split(":")
-                        if (parts.size >= 2) {
-                            val speedStr = parts[1].trim().replace("MHz", "").replace("MT/s", "").trim()
-                            val v = speedStr.toLongOrNull()
-                            if (v != null) return v
-                        }
-                    }
-                }
-            } catch (_: Exception) {
-            }
-            
-            // 备选方案：从 /proc/cpuinfo 读取内存频率线索
-            try {
-                val out = executeCommand("cat /proc/cpuinfo 2>/dev/null | grep -i mhz | head -1")
-                if (out.isNotBlank()) {
-                    val parts = out.split(":")
-                    if (parts.size >= 2) {
-                        val mhzStr = parts[1].trim()
-                        val v = mhzStr.toLongOrNull()
-                        if (v != null) return v
-                    }
-                }
-            } catch (_: Exception) {
-            }
+            val speeds = readDmidecodeMemorySpeeds()
+            if (speeds.configured > 0L || speeds.rated > 0L) return speeds
         }
 
-        return 0L
+        return MemorySpeeds(0L, 0L)
+    }
+
+    private fun normalizeMemorySpeed(raw: Long): Long = when {
+        // 频率/速率由 Hz 或 kHz 表示时的换算
+        raw >= 100_000_000L -> raw / 1_000_000L
+        raw >= 100_000L -> raw / 1000L
+        else -> raw
+    }
+
+    private fun queryWindowsMemorySpeed(property: String): Long {
+        return try {
+            val out = executeCommand(
+                "powershell -Command \"Get-CimInstance -ClassName Win32_PhysicalMemory | Select-Object -ExpandProperty $property\""
+            )
+            val lines = out.lines().map { it.trim() }.filter { it.matches(Regex("^\\d+$")) }
+            lines.firstOrNull()?.toLongOrNull() ?: 0L
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    private fun readDmidecodeMemorySpeeds(): MemorySpeeds {
+        return try {
+            val out = executeCommand("sudo dmidecode -t memory 2>/dev/null || dmidecode -t memory 2>/dev/null")
+            var configured: Long? = null
+            var rated: Long? = null
+            for (line in out.lines()) {
+                val trimmed = line.trim()
+                val lower = trimmed.lowercase()
+                val value = parseMemorySpeedValue(trimmed) ?: continue
+                when {
+                    lower.startsWith("configured memory speed:") ||
+                        lower.startsWith("configured clock speed:") -> configured = value
+
+                    lower.startsWith("speed:") ||
+                        lower.startsWith("clock speed:") -> if (rated == null) rated = value
+                }
+            }
+            MemorySpeeds(
+                configured = configured ?: rated ?: 0L,
+                rated = rated ?: 0L
+            )
+        } catch (_: Exception) {
+            MemorySpeeds(0L, 0L)
+        }
+    }
+
+    private fun parseMemorySpeedValue(line: String): Long? {
+        if (!line.contains(':')) return null
+        val raw = line.substringAfter(':')
+            .replace("MHz", "", ignoreCase = true)
+            .replace("MT/s", "", ignoreCase = true)
+            .trim()
+        return raw.toLongOrNull()?.takeIf { it > 0L }?.let(::normalizeMemorySpeed)
     }
 
     private fun tryGetLongProp(instance: Any?, methodNames: Array<String>): Long? {
@@ -159,7 +203,10 @@ object SystemInfoProvider {
             try {
                 val m = instance.javaClass.getMethod(name)
                 val v = m.invoke(instance)
-                if (v is Number) return v.toLong()
+                if (v is Number) {
+                    val value = v.toLong()
+                    if (value > 0L) return value
+                }
             } catch (_: Exception) {
             }
         }
@@ -574,7 +621,8 @@ object SystemInfoProvider {
         val memoryUsagePercent = (memory.total - memory.available).toDouble() / memory.total * 100
 
         val ramInfo = RAMInfo(
-            frequency = memFreqMHzCached,
+            frequency = memConfiguredSpeedCached,
+            ratedFrequency = memRatedSpeedCached,
             used = memoryUsedGB,
             total = memoryTotalGB,
             usage = memoryUsagePercent
@@ -920,7 +968,7 @@ object SystemInfoProvider {
 
     /** 尚未完成的一次性探测项（中文标签） */
     private fun pendingProbeLabels(): List<String> = buildList {
-        if (!memFreqInitialized) add("内存频率")
+        if (!memFreqInitialized) add("内存速率")
         if (!gpuPresentInitialized) add("显卡设备")
         if (!bluetoothInitialized) add("蓝牙适配器")
         if (!cellularInitialized) add("蜂窝网络")
@@ -993,6 +1041,91 @@ object SystemInfoProvider {
             computerName = computerName,
             wallpaperPath = resolveWallpaperPath()
         )
+    }
+
+    /**
+     * 读取静态系统信息。
+     * 仅包含型号、容量、版本等不随时间频繁变化的字段，不读取 CPU/内存占用率、
+     * 网络速率、进程数等实时数据。调用方应放在 IO 线程。
+     */
+    fun getStaticSystemInfo(): StaticSystemInfo {
+        val overview = getSystemOverview()
+        val processor = hardware.processor
+        val identifier = processor.processorIdentifier
+        val snapshot = getSystemInfo()
+        val screen = getScreen()
+        val battery = getBattery()
+        val bluetooth = getBluetooth()
+        val network = getNetworkIO()
+        val computer = try {
+            hardware.computerSystem
+        } catch (_: Exception) {
+            null
+        }
+
+        val gpus = snapshot.gpus
+            .map { it.model.trim() }
+            .filter { it.isNotBlank() && it != "Unknown GPU" }
+            .distinct()
+
+        return StaticSystemInfo(
+            computerName = overview.computerName,
+            osVersion = overview.osVersion,
+            architecture = overview.architecture,
+            platform = overview.platform,
+            manufacturer = computer?.manufacturer?.trim().orEmpty(),
+            cpu = StaticCpuInfo(
+                model = identifier.name?.trim().orEmpty().ifBlank { snapshot.cpu.model },
+                vendor = identifier.vendor?.trim().orEmpty(),
+                stepping = identifier.stepping?.trim().orEmpty(),
+                identifier = identifier.identifier?.trim().orEmpty(),
+                physicalCores = processor.physicalProcessorCount,
+                logicalCores = processor.logicalProcessorCount
+            ),
+            ramTotalGB = snapshot.ram.total,
+            ramConfiguredSpeedMTs = snapshot.ram.frequency,
+            ramRatedSpeedMTs = snapshot.ram.ratedFrequency,
+            gpus = gpus,
+            disks = snapshot.disks.map {
+                StaticDiskInfo(
+                    name = it.name,
+                    mount = it.mount,
+                    model = it.model,
+                    totalGB = it.totalGB
+                )
+            },
+            screenResolution = screen.resolution,
+            screenScalePercent = screen.scalePercent,
+            hasBattery = battery.hasBattery,
+            batteryHealth = battery.healthStatus,
+            batteryCycleCount = battery.cycleCount,
+            hasBluetooth = bluetooth.hasAdapter,
+            bluetoothAdapter = if (bluetooth.isDetecting && bluetooth.adapterModel.isBlank()) {
+                "正在检测…"
+            } else {
+                bluetooth.adapterModel
+            },
+            networkAdapters = network.adapters,
+            networkConnectionType = network.connectionType,
+            networkOperator = network.operatorName?.trim().orEmpty(),
+            networkIpv4 = network.ipv4?.trim().orEmpty(),
+            networkMac = network.mac?.trim().orEmpty(),
+            javaVersion = System.getProperty("java.version") ?: "Unknown"
+        )
+    }
+
+    /**
+     * 执行各平台额外的系统信息命令。
+     * Windows 使用 systeminfo；Linux 使用 uname -a 与 /etc/os-release。
+     */
+    fun getSystemInfoCommand(): Pair<String, String> {
+        val os = System.getProperty("os.name").lowercase()
+        return when {
+            os.contains("windows") -> "systeminfo" to executeCommandUtf8("systeminfo")
+            os.contains("linux") -> "uname -a; cat /etc/os-release" to
+                executeCommandUtf8("uname -a; printf '\\n'; cat /etc/os-release")
+            else -> "uname -a" to executeCommandUtf8("uname -a")
+        }
     }
 
     /**

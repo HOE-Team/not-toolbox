@@ -204,6 +204,9 @@ object MaterialSymbols {
     /** 搜索 */
     val Search: ImageVector = search
 
+    /** 返回 */
+    val ArrowBack: ImageVector = arrow_back
+
     /** 编辑（铅笔） */
     val Edit: ImageVector = edit
 

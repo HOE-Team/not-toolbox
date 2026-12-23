@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -31,7 +32,8 @@ import androidx.compose.ui.graphics.decodeToImageBitmap
 @Composable
 fun SystemOverviewCard(
     overview: SystemOverview,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenOverview: () -> Unit = {}
 ) {
     Card(
         modifier = modifier
@@ -134,6 +136,23 @@ fun SystemOverviewCard(
                     Text(text = "系统架构: ${overview.architecture}", style = MaterialTheme.typography.bodySmall)
                     Text(text = "平台: ${overview.platform}", style = MaterialTheme.typography.bodySmall)
                 }
+            }
+
+            FilledTonalButton(
+                onClick = onOpenOverview,
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(16.dp)
+            ) {
+                Icon(
+                    imageVector = MaterialSymbols.Info,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("总览")
             }
         }
     }

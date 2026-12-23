@@ -176,6 +176,7 @@ fun CPUStatCard(
 @Composable
 fun RAMStatCard(
     frequency: Long,
+    ratedFrequency: Long = 0L,
     used: Double,
     total: Double,
     usage: Double,
@@ -202,9 +203,19 @@ fun RAMStatCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = if (frequency > 0) "频率: ${frequency} MHz" else "频率: 未知",
+                        text = when {
+                            frequency > 0 -> "配置速率: ${frequency} MT/s"
+                            ratedFrequency > 0 -> "额定速率: ${ratedFrequency} MT/s"
+                            else -> "内存速率: 未知"
+                        },
                         style = MaterialTheme.typography.bodySmall
                     )
+                    if (frequency > 0 && ratedFrequency > 0 && ratedFrequency != frequency) {
+                        Text(
+                            text = "颗粒额定: ${ratedFrequency} MT/s",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     Text(
                         text = String.format(Locale.getDefault(), "占用: %.2f / %.2f GB", used, total),
                         style = MaterialTheme.typography.bodySmall
