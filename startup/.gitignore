@@ -16,6 +16,7 @@ b-outputs/
 # Others
 autopack.bat
 Get-Hash.bat
+autopack_arm.ps1
 
 # verify script
 *.ps1
