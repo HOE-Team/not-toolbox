@@ -38,8 +38,8 @@
         }
       } catch (_) {}
     </script>
-    <link rel="stylesheet" href="styles.css?v=20261222-6" />
-    <script src="script.js?v=20261222-2" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261224-7" />
+    <script src="script.js?v=20261224-7" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main-content">跳转到主要内容</a>
@@ -463,12 +463,12 @@
               <dd>GNU General Public License v3.0</dd>
             </div>
             <div>
-              <dt>完整性校验</dt>
-              <dd>SHA-256</dd>
+              <dt>源码仓库</dt>
+              <dd><a href="https://github.com/HOE-Team/not-toolbox" target="_blank" rel="noopener noreferrer">HOE-Team/not-toolbox</a></dd>
             </div>
             <div>
               <dt>发布签名</dt>
-              <dd><a href="#release-verification">查阅</a></dd>
+              <dd><a href="#release-verification">点击查看</a></dd>
             </div>
           </dl>
         </div>
@@ -481,7 +481,7 @@
               <h2 id="download-title">选择适用于当前平台的发布版本</h2>
             </div>
             <p>
-              所有发布版本均通过 GitHub Releases 统一分发。安装前请确认系统满足运行要求，并在需要时核对发布完整性。
+              所有发布版本均通过 GitHub Release 统一分发。安装前请确认系统满足运行要求，并在需要时核对发布完整性。
             </p>
           </header>
 
@@ -521,68 +521,149 @@
           </p>
 
           <div class="download-grid">
-            <a
-              class="download-card reveal"
-              href="https://github.com/HOE-Team/not-toolbox/releases/latest"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <span class="os-badge">Windows</span>
+            <article class="download-card reveal">
+              <div class="download-card-head">
+                <span class="os-badge">Windows</span>
+                <a
+                  class="download-card-release-link"
+                  data-release-link
+                  href="https://github.com/HOE-Team/not-toolbox/releases/latest"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  GitHub Release
+                  <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-arrow" /></svg>
+                </a>
+              </div>
               <h3>NOT Toolbox Windows x64/arm64</h3>
               <p>
                 适用于 Windows 10 及以上版本。启动器将检查文件完整性，并在缺少 Java 21 时引导安装。
               </p>
               <dl class="card-specs">
                 <div><dt>最低支持环境</dt><dd>Windows 10 1507</dd></div>
-                <div><dt>Java环境</dt><dd>Java 21+</dd></div>
               </dl>
-              <span class="download-card-link">
-                前往 GitHub Releases
-                <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-arrow" /></svg>
-              </span>
-            </a>
+              <div class="download-card-links">
+                <div class="download-card-downloads">
+                  <a
+                    data-download="win-x64"
+                    href="https://github.com/HOE-Team/not-toolbox/releases/latest/download/not_toolbox_setup_win_x86-64.exe"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    下载 x64
+                    <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-arrow" /></svg>
+                  </a>
+                  <a
+                    data-download="win-arm64"
+                    href="https://github.com/HOE-Team/not-toolbox/releases/latest/download/not_toolbox_setup_win_arm64.exe"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    下载 ARM64
+                    <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-arrow" /></svg>
+                  </a>
+                </div>
+              </div>
+            </article>
 
-            <a
-              class="download-card reveal"
-              href="https://github.com/HOE-Team/not-toolbox/releases/latest"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <span class="os-badge">Linux</span>
+            <article class="download-card reveal">
+              <div class="download-card-head">
+                <span class="os-badge">Linux</span>
+                <a
+                  class="download-card-release-link"
+                  data-release-link
+                  href="https://github.com/HOE-Team/not-toolbox/releases/latest"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  GitHub Release
+                  <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-arrow" /></svg>
+                </a>
+              </div>
               <h3>NOT Toolbox Linux x64/arm64</h3>
               <p>
                 适用于主流 Linux 发行版，对使用主流包管理器的非主流发行版支持不明。
               </p>
               <dl class="card-specs">
                 <div><dt>最低支持环境</dt><dd>Linux 4.x</dd></div>
-                <div><dt>Java环境</dt><dd>Java 21+</dd></div>
               </dl>
-              <span class="download-card-link">
-                前往 GitHub Releases
-                <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-arrow" /></svg>
-              </span>
-            </a>
+              <div class="download-card-links">
+                <div class="download-card-downloads">
+                  <a
+                    data-download="linux-x64"
+                    href="https://github.com/HOE-Team/not-toolbox/releases/latest/download/ntb_linux_x64.tar.gz"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    下载 x64
+                    <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-arrow" /></svg>
+                  </a>
+                  <a
+                    data-download="linux-arm64"
+                    href="https://github.com/HOE-Team/not-toolbox/releases/latest/download/ntb_linux_arm64.tar.gz"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    下载 ARM64
+                    <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-arrow" /></svg>
+                  </a>
+                </div>
+              </div>
+            </article>
 
-            <a
-              class="download-card reveal"
-              href="https://github.com/HOE-Team/not-toolbox/releases/latest"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <span class="os-badge">Multi-Platform</span>
-              <h3>NOT Toolbox Multi-Platform</h3>
-              <p>
-                通用可执行 JAR，包含运行所需依赖，适用于已安装 Java 21 的 Windows 与 Linux 环境。
-              </p>
-              <dl class="card-specs">
-                <div><dt>文件</dt><dd>NTB-all.jar(全量)/NTB-shrunk.jar(压缩)</dd></div>
-                <div><dt>Java环境</dt><dd>Java 21+</dd></div>
-              </dl>
-              <span class="download-card-link">
-                前往 GitHub Releases
-                <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-arrow" /></svg>
-              </span>
-            </a>
+            <div class="download-stack reveal">
+              <article class="download-card download-card--half">
+                <span class="os-badge">JAR</span>
+                <h3>NOT Toolbox Multi-Platform JARs</h3>
+                <p>
+                  （不推荐）仅在其他分发无法正常运行时使用
+                </p>
+                <dl class="card-specs">
+                  <div><dt>文件</dt><dd>NTB-all.jar / NTB-shrunk.jar</dd></div>
+                </dl>
+                <div class="download-card-links">
+                  <div class="download-card-downloads">
+                    <a
+                      href="https://github.com/HOE-Team/not-toolbox/releases/latest/download/NTB-all.jar"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      下载全量
+                      <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-arrow" /></svg>
+                    </a>
+                    <a
+                      href="https://github.com/HOE-Team/not-toolbox/releases/latest/download/NTB-shrunk.jar"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      下载压缩
+                      <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-arrow" /></svg>
+                    </a>
+                  </div>
+                </div>
+              </article>
+
+              <article class="download-card download-card--half">
+                <span class="os-badge">Snapshot</span>
+                <h3>NOT Toolbox Snapshot</h3>
+                <p>
+                  针对新功能的验证快照版本，不稳定。
+                </p>
+                <dl class="card-specs">
+                  <div><dt>当前最新：</dt><dd data-snapshot-tag>读取中…</dd></div>
+                </dl>
+                <a
+                  class="download-card-link"
+                  data-snapshot-release
+                  href="https://github.com/HOE-Team/not-toolbox/releases/latest"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  前往 GitHub Release
+                  <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-arrow" /></svg>
+                </a>
+              </article>
+            </div>
           </div>
 
           <div class="docs-grid">

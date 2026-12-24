@@ -162,6 +162,16 @@
     const RELEASES_URL = "https://github.com/HOE-Team/not-toolbox/releases";
     const tagLink = releaseHint.querySelector("[data-release-tag]");
     const commitLink = releaseHint.querySelector("[data-release-commit]");
+    const downloadLinks = Array.from(document.querySelectorAll("[data-download]"));
+    const releaseLinks = Array.from(document.querySelectorAll("[data-release-link]"));
+    const snapshotTags = Array.from(document.querySelectorAll("[data-snapshot-tag]"));
+    const snapshotReleaseLink = document.querySelector("[data-snapshot-release]");
+    const RELEASE_ASSETS = {
+      "win-x64": "not_toolbox_setup_win_x86-64.exe",
+      "win-arm64": "not_toolbox_setup_win_arm64.exe",
+      "linux-x64": "ntb_linux_x64.tar.gz",
+      "linux-arm64": "ntb_linux_arm64.tar.gz"
+    };
 
     const setReleaseLink = (link, text, href, title) => {
       if (!link) return;
@@ -173,10 +183,11 @@
 
     const renderRelease = (tag, commit) => {
       if (!tag) return false;
+      const tagUrl = `${RELEASES_URL}/tag/${encodeURIComponent(tag)}`;
       setReleaseLink(
         tagLink,
         tag,
-        `${RELEASES_URL}/tag/${encodeURIComponent(tag)}`,
+        tagUrl,
         tag
       );
       if (commit) {
@@ -190,9 +201,23 @@
         setReleaseLink(
           commitLink,
           "查看 Release",
-          `${RELEASES_URL}/tag/${encodeURIComponent(tag)}`,
+          tagUrl,
           null
         );
+      }
+      const downloadBase = `${RELEASES_URL}/download/${encodeURIComponent(tag)}/`;
+      downloadLinks.forEach((link) => {
+        const asset = RELEASE_ASSETS[link.dataset.download];
+        if (asset) link.href = `${downloadBase}${asset}`;
+      });
+      releaseLinks.forEach((link) => {
+        link.href = tagUrl;
+      });
+      snapshotTags.forEach((element) => {
+        element.textContent = tag;
+      });
+      if (snapshotReleaseLink) {
+        snapshotReleaseLink.href = tagUrl;
       }
       return true;
     };
@@ -209,8 +234,17 @@
       })
       .catch(() => {
         // Local previews may not have the deploy-generated metadata file.
-        setReleaseLink(tagLink, "查看 Releases", `${RELEASES_URL}/latest`, null);
+        setReleaseLink(tagLink, "查看 Release", `${RELEASES_URL}/latest`, null);
         setReleaseLink(commitLink, "查看提交", `${RELEASES_URL}/latest`, null);
+        releaseLinks.forEach((link) => {
+          link.href = `${RELEASES_URL}/latest`;
+        });
+        snapshotTags.forEach((element) => {
+          element.textContent = "查看 Release";
+        });
+        if (snapshotReleaseLink) {
+          snapshotReleaseLink.href = `${RELEASES_URL}/latest`;
+        }
       });
   }
 

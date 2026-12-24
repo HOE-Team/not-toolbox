@@ -1167,6 +1167,35 @@ ul {
   transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease;
 }
 
+.download-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 20px;
+}
+
+.download-card-head .os-badge {
+  margin-bottom: 0;
+}
+
+.download-card-head .download-card-release-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+  text-decoration: none;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.download-card-head .download-card-release-link .icon {
+  transition: transform 0.2s ease;
+}
+
 .download-card:hover {
   border-color: #080808;
   background: #080808;
@@ -1238,14 +1267,99 @@ ul {
   font-family: var(--font-display);
   font-size: 12px;
   font-weight: 700;
+  color: inherit;
+  text-decoration: none;
 }
 
 .download-card-link .icon {
   transition: transform 0.2s ease;
 }
 
-.download-card:hover .download-card-link .icon {
+.download-card-links {
+  margin-top: auto;
+  padding-top: 22px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.download-card-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.download-card-downloads {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.download-card-links .icon {
+  transition: transform 0.2s ease;
+}
+
+.download-card:hover .download-card-link .icon,
+.download-card:hover .download-card-links .icon,
+.download-card:hover .download-card-head .download-card-release-link .icon {
   transform: translateX(4px);
+}
+
+.download-stack {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.download-card--half {
+  min-height: 0;
+  padding: 16px;
+}
+
+.download-card--half .os-badge {
+  min-height: 18px;
+  margin-bottom: 6px;
+  padding: 0 5px;
+  font-size: 8px;
+}
+
+.download-card--half h3 {
+  font-size: clamp(1.05rem, 1.45vw, 1.25rem);
+  line-height: 1.2;
+}
+
+.download-card--half > p {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.download-card--half .card-specs {
+  margin-top: 6px;
+}
+
+.download-card--half .card-specs > div {
+  padding: 4px 0;
+  font-size: 9px;
+}
+
+.download-card--half .card-specs dd {
+  font-size: 9px;
+}
+
+.download-card--half .download-card-link,
+.download-card--half .download-card-links {
+  padding-top: 4px;
+  font-size: 10px;
 }
 
 .docs-grid {
@@ -1984,7 +2098,9 @@ ul {
     font-size: 2.4rem;
   }
 
-  .download-card-link {
+  .download-card-link,
+  .download-card-links,
+  .download-card-head .download-card-release-link {
     font-size: 11px;
   }
 
