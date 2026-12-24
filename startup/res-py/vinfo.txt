@@ -31,12 +31,12 @@ VSVersionInfo(
         '040904B0',
         [StringStruct('CompanyName', 'HOE Team'),
         StringStruct('FileDescription', 'HOE Team Not nOt noT(NOT) Toolbox Main Application'),
-        StringStruct('FileVersion', 'O-1.0.7.1-w52a'),
+        StringStruct('FileVersion', 'O-1.0.7.1-w52b'),
         StringStruct('InternalName', 'NTB-all'),
         StringStruct('LegalCopyright', '© HOE Team. All rights reserved.'),
         StringStruct('OriginalFilename', 'NTB.Exe'),
         StringStruct('ProductName', 'HOE Team Not nOt noT(NOT) Toolbox'),
-        StringStruct('ProductVersion', '1.0.7.1-w52a')])
+        StringStruct('ProductVersion', '1.0.7.1-w52b')])
       ]), 
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ]
