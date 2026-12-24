@@ -12,6 +12,7 @@ import config.InstalledPackageEntry
 import config.installedPackagesFileExists
 import config.loadInstalledPackages
 import config.saveInstalledPackages
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,7 +29,6 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.concurrent.TimeUnit
 
 /** 检测状态 */
 enum class DetectionStatus { IDLE, SCANNING, READY }
@@ -116,7 +116,6 @@ object PackageDetector {
     suspend fun detectIfNeeded(manager: PackageManagerType) {
         if (manager == PackageManagerType.UNKNOWN) return
         mutex.withLock {
-            if (_state.value.status == DetectionStatus.SCANNING) return@withLock
             val session = sessionSnapshots[manager]
             val cacheMissing = cachePresentAfterDetection[manager] == true && !installedPackagesFileExists()
             if (session != null && !cacheMissing) {
@@ -159,7 +158,6 @@ object PackageDetector {
     suspend fun rescan(manager: PackageManagerType) {
         if (manager == PackageManagerType.UNKNOWN) return
         mutex.withLock {
-            if (_state.value.status == DetectionStatus.SCANNING) return@withLock
             detectLocked(manager)
         }
     }
@@ -181,6 +179,7 @@ object PackageDetector {
      * @param silent true 时不切换为 SCANNING（UI 不显示转圈）
      */
     private suspend fun detectLocked(manager: PackageManagerType, silent: Boolean = false) {
+        val previousState = _state.value
         if (!silent) {
             _state.value = DetectionState(
                 manager = manager,
@@ -189,25 +188,51 @@ object PackageDetector {
                 fromCache = false
             )
         }
-        val scanned = scan(manager)
-        if (scanned == null) {
-            // 扫描失败（如离线导致 Winget / RPM 命令不可用）：
-            // 沿用旧快照，避免把已有数据清空；无旧快照时用空快照占位，避免反复重试
-            val cached = loadInstalledPackages().scans[manager.name]
+        try {
+            val scanned = scan(manager)
+            if (scanned == null) {
+                // 扫描失败（如离线导致 Winget / RPM 命令不可用）：
+                // 沿用旧快照，避免把已有数据清空；无旧快照时用空快照占位，避免反复重试
+                val cached = loadInstalledPackages().scans[manager.name]
+                val fallback = sessionSnapshots[manager]
+                    ?: cached?.let { InstalledSnapshot(manager, it.scannedAt, it.packages) }
+                    ?: InstalledSnapshot(manager, System.currentTimeMillis(), emptyMap())
+                sessionSnapshots[manager] = fallback
+                _state.value = DetectionState(manager, DetectionStatus.READY, fallback, fromCache = true)
+                _message.value = failedHint(manager) ?: "已安装检测失败"
+            } else {
+                persist(manager, scanned)
+                sessionSnapshots[manager] = scanned
+                _state.value = DetectionState(manager, DetectionStatus.READY, scanned, fromCache = false)
+                _message.value = null
+            }
+            // 记录「检测后缓存文件是否存在」，供「缓存被删除」判定使用
+            cachePresentAfterDetection[manager] = installedPackagesFileExists()
+        } catch (e: CancellationException) {
+            // 调用方协程被取消时，不能把状态永久留在 SCANNING：
+            // 否则后续 detectIfNeeded / rescan 都会以为扫描仍在进行，UI 永远停在加载页。
+            _state.value = if (previousState.manager == manager) {
+                previousState
+            } else {
+                val snapshot = sessionSnapshots[manager]
+                DetectionState(
+                    manager = manager,
+                    status = if (snapshot != null) DetectionStatus.READY else DetectionStatus.IDLE,
+                    snapshot = snapshot,
+                    fromCache = snapshot != null
+                )
+            }
+            throw e
+        } catch (_: Exception) {
+            // 任何意外异常同样不能把 UI 卡在 SCANNING
+            val cached = runCatching { loadInstalledPackages().scans[manager.name] }.getOrNull()
             val fallback = sessionSnapshots[manager]
                 ?: cached?.let { InstalledSnapshot(manager, it.scannedAt, it.packages) }
                 ?: InstalledSnapshot(manager, System.currentTimeMillis(), emptyMap())
             sessionSnapshots[manager] = fallback
             _state.value = DetectionState(manager, DetectionStatus.READY, fallback, fromCache = true)
             _message.value = failedHint(manager) ?: "已安装检测失败"
-        } else {
-            persist(manager, scanned)
-            sessionSnapshots[manager] = scanned
-            _state.value = DetectionState(manager, DetectionStatus.READY, scanned, fromCache = false)
-            _message.value = null
         }
-        // 记录「检测后缓存文件是否存在」，供「缓存被删除」判定使用
-        cachePresentAfterDetection[manager] = installedPackagesFileExists()
     }
 
     /** 安装成功后增量更新（不重扫） */
@@ -591,30 +616,10 @@ private object PackageDetectorCommand {
     val json = Json { ignoreUnknownKeys = true }
 
     fun run(command: String, timeoutSeconds: Long): String? {
-        return try {
-            val cmdArray = if (isWindowsPlatform) {
-                arrayOf("cmd.exe", "/c", command)
-            } else {
-                arrayOf("sh", "-c", command)
-            }
-            val process = ProcessBuilder(*cmdArray)
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
-                .start()
-            val output = process.inputStream.bufferedReader().use { it.readText() }
-            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                null
-            } else if (process.exitValue() != 0) {
-                null
-            } else {
-                output
-            }
-        } catch (_: Exception) {
-            null
-        }
+        val result = runProcessCommand(command, timeoutSeconds) ?: return null
+        return if (result.exitCode == 0) result.output else null
     }
 }
-
 
 
 

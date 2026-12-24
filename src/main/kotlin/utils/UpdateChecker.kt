@@ -7,6 +7,7 @@
 
 package utils
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,7 +15,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.concurrent.TimeUnit
 
 /** 更新检查状态 */
 enum class UpdateCheckStatus { IDLE, CHECKING, READY }
@@ -61,7 +61,6 @@ object UpdateChecker {
     suspend fun checkIfNeeded(manager: PackageManagerType) {
         if (manager == PackageManagerType.UNKNOWN) return
         mutex.withLock {
-            if (_state.value.status == UpdateCheckStatus.CHECKING) return@withLock
             val cached = sessionResults[manager]
             if (cached != null) {
                 if (_state.value.manager != manager) _state.value = cached.copy(manager = manager)
@@ -148,7 +147,20 @@ object UpdateChecker {
             )
         }
 
-        val result = queryAvailableUpdates(manager)
+        val result = try {
+            queryAvailableUpdates(manager)
+        } catch (e: CancellationException) {
+            // 离开页面或切换标签导致协程取消时，恢复进入 CHECKING 之前的状态，
+            // 否则 _state 会永远停在 CHECKING，后续 checkIfNeeded 全部提前返回。
+            _state.value = if (previous.manager == manager) previous else UpdateCheckState(
+                manager = manager,
+                status = UpdateCheckStatus.READY,
+                dismissed = true
+            )
+            throw e
+        } catch (_: Exception) {
+            null
+        }
         val keepDismissed = if (previous.manager == manager) previous.dismissed else true
         val state = if (result == null) {
             UpdateCheckState(
@@ -177,10 +189,6 @@ object UpdateChecker {
 }
 
 // ============ 检查实现（每个包管理器一次批量命令） ============
-
-private val isWindowsHost: Boolean by lazy {
-    System.getProperty("os.name").lowercase().contains("windows")
-}
 
 /** EMERGE 的更新检查需要 `emerge -uDp @world`，动辄数分钟，故标记为不支持 */
 private fun isUpdateCheckSupported(manager: PackageManagerType): Boolean = when (manager) {
@@ -216,25 +224,8 @@ private suspend fun queryAvailableUpdates(manager: PackageManagerType): Map<Stri
 private data class UpdateCommandResult(val exitCode: Int, val output: String)
 
 private fun runUpdateCommand(command: String, timeoutSeconds: Long): UpdateCommandResult? {
-    return try {
-        val cmdArray = if (isWindowsHost) {
-            arrayOf("cmd.exe", "/c", command)
-        } else {
-            arrayOf("sh", "-c", command)
-        }
-        val process = ProcessBuilder(*cmdArray)
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
-            .start()
-        val output = process.inputStream.bufferedReader().use { it.readText() }
-        if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-            process.destroyForcibly()
-            null
-        } else {
-            UpdateCommandResult(process.exitValue(), output)
-        }
-    } catch (_: Exception) {
-        null
-    }
+    val result = runProcessCommand(command, timeoutSeconds) ?: return null
+    return UpdateCommandResult(result.exitCode, result.output)
 }
 
 /** 退出码必须是 [expected] 之一，否则视为检查失败 */
@@ -397,7 +388,5 @@ private fun parseNixDryRun(result: UpdateCommandResult?): Map<String, String>? {
     }
     return updates
 }
-
-
 
 

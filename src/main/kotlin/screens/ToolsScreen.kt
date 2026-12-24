@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.awt.Desktop
 import java.net.URI
@@ -149,11 +150,19 @@ fun ToolsScreen(
 
     // 已安装检测：仅在本进程确实需要时执行（首次进入 / 切换包管理器 / 缓存被删除）。
     // 反复进出工具页会命中进程内快照，既不读盘也不扫描。
-    LaunchedEffect(effectiveManager, listReady, sourceTab) {
+    // 检测只跟随包管理器变化，不能随 listReady / sourceTab 重启：
+    // 否则推荐列表返回时会把进行中的扫描协程取消，状态可能停在 SCANNING。
+    LaunchedEffect(effectiveManager) {
         PackageDetector.detectIfNeeded(effectiveManager)
-        // 只有推荐列表成功获取后才检查可用更新；列表失败时直接显示错误。
-        // 快捷方式页不检查更新；包管理页进入时会立即强制重查，这里避免重复检查。
+    }
+
+    // 更新检查：只有推荐列表成功获取后才进行，并等待检测结束，避免两段命令叠加。
+    // 快捷方式页不检查更新；包管理页进入时会立即强制重查，这里避免重复检查。
+    LaunchedEffect(effectiveManager, listReady, sourceTab) {
         if (sourceTab == 0 && listReady) {
+            PackageDetector.state.first {
+                it.manager == effectiveManager && it.status != DetectionStatus.SCANNING
+            }
             UpdateChecker.checkIfNeeded(effectiveManager)
         }
     }
