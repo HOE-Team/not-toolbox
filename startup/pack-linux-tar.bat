@@ -15,7 +15,8 @@ copy .\res-py\GoldenHoe_pub.asc .\staging\res\ >nul
 if exist .\res-py\FINGERPRINT.txt copy .\res-py\FINGERPRINT.txt .\staging\res\ >nul
 
 echo [INFO] Packing...
-tar -czvf ntb_linux_x64.tar.gz -C .\staging .
+if not exist a-out mkdir a-out
+tar -czvf a-out\ntb_linux_x64.tar.gz -C .\staging .
 
 echo [INFO] Deleting temp files...
 rmdir /s /q .\staging

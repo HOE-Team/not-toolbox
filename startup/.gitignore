@@ -6,6 +6,7 @@ installer
 
 # Collected release outputs
 b-outputs/
+a-out/
 
 # TAR
 *.tar.gz
